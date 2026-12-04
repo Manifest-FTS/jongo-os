@@ -9,7 +9,7 @@ import { bayLabel, createBayFixtures, resolveBay, type Bay } from './inventory.j
 import { CalendarDownload } from './calendar-download.js';
 import { editableBooking, validDate } from './logic.js';
 import { useLive } from './live.js';
-import { BookingWindowControl, InstructorDialog, InviteDialog, MemberControls, TeamAccountControls } from './team-controls.js';
+import { BookingWindowControl, InstructorDialog, InviteDialog, MemberControls, StripeSyncButton, TeamAccountControls } from './team-controls.js';
 
 /** Hands a text file to the browser; the address is released after the download has had time to start. */
 function downloadText(filename: string, text: string) {
@@ -77,7 +77,7 @@ export function MembersView({ members, bookings, instructors = false, team = fal
   const exportEmails = () => { const rows = filterMembers(members, group).length; downloadText(`golf-lab-${noun}-emails-${group}.csv`, memberEmailsCsv(members, group)); setExported(`${rows} ${rows === 1 ? 'address' : 'addresses'} exported.`); };
   return <><div className="craft-page-heading"><div><p className="craft-overline">{instructors ? 'Instructors' : 'Members'}</p><h1>{instructors ? 'Instructors' : 'Members'}</h1></div><Badge>{members.length} accounts</Badge></div>
     {team && instructors && <div className="craft-actions"><Button className="craft-primary" onClick={() => setAddingInstructor('instructor')}>+ Add instructor</Button><Button onClick={() => setAddingInstructor('admin')}>+ Add team member</Button></div>}
-    {team && !instructors && <div className="craft-actions"><Button className="craft-primary" onClick={() => setInviting(true)}>＋ Invite Junior or Family member</Button></div>}
+    {team && !instructors && <div className="craft-actions"><Button className="craft-primary" onClick={() => setInviting(true)}>＋ Invite Junior or Family member</Button><StripeSyncButton /></div>}
     <div className="craft-toolbar craft-filters"><label className="craft-search">Search {noun}<input type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Name or membership" /></label><label>Show<select value={group} onChange={event => { setGroup(event.target.value as MemberFilter); setExported(''); }}><option value="all">Everyone</option><option value="current">Current (paid, access on)</option><option value="not-current">Not current</option></select></label><Button onClick={exportEmails}>Export emails (CSV) ↓</Button></div>
     <p role="status" className="craft-muted">{exported}</p>
     <Card><div className="craft-list">{shown.map(member => <div key={member.id} className="craft-member-row"><span className="craft-avatar" aria-hidden="true">{member.name.split(' ').map(word => word[0]).slice(0, 2).join('')}</span><div><strong>{member.name}</strong><p>{member.tier} · {member.email}</p></div><Badge tone={member.active && member.waiver ? 'green' : 'amber'}>{live?.details[member.id]?.statusLabel ?? memberStatusLabel(member)}</Badge><Button onClick={() => setSelected(member)}>View details ↗</Button></div>)}{!shown.length && <p>No matching accounts. Try another name or group.</p>}</div></Card>
