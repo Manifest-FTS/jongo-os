@@ -23,7 +23,7 @@ export type LiveDetail = { /** Team only, for instructors. */ teamStatus?: LiveT
 export type LiveInvite = { kind: 'junior' | 'family'; name: string; email: string; sponsorId: string };
 export type LiveAccessInput = { hold: 'medical' | 'other' | null; note: string; until: string };
 export type LiveCommit = { created: Booking[]; modified: Booking[] };
-export type LiveResult<T = LiveSnapshot> = { ok: true; snapshot: T } | { ok: false; errors: string[] };
+export type LiveResult<T = LiveSnapshot> = { ok: true; snapshot: T; /** A sentence worth showing the person who pressed the button. */ message?: string } | { ok: false; errors: string[] };
 
 /** Operations the host performs against its own database. Every one is checked again on the server; the screen only asks. */
 export type LiveActions = {
@@ -42,6 +42,8 @@ export type LiveActions = {
   addInstructor: (input: { name: string; email: string; role?: 'instructor' | 'admin' }) => Promise<LiveResult>;
   /** Team only. Suspends (signed out, nothing else changes), restores, or removes (signed out, upcoming sessions cancelled, history kept) an instructor or team member. */
   setTeamAccess: (memberId: string, action: 'suspend' | 'restore' | 'remove') => Promise<LiveResult>;
+  /** Team only. Looks in Stripe for people who paid but are still waiting, and activates them. */
+  syncStripe: () => Promise<LiveResult>;
   /** Team only. Takes a bay out of service (only with no upcoming sessions) or puts it back. */
   setBayActive: (number: number, active: boolean) => Promise<LiveResult>;
   /** Team only. One person's own days-ahead limit, or null to use the default for their kind of account. */

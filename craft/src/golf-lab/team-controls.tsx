@@ -205,3 +205,19 @@ export function BookingWindowControl({ member }: { member: Member }) {
     </form>
   </>;
 }
+
+/** For a member who paid in Stripe but is not showing here: asks Stripe and activates anyone whose payment went through. */
+export function StripeSyncButton() {
+  const live = useLive();
+  const [message, setMessage] = useState(''), [busy, setBusy] = useState(false);
+  if (!live) return null;
+  async function run() {
+    setBusy(true); setMessage('');
+    try {
+      const result = await live!.actions.syncStripe();
+      if (result.ok) { live!.apply(result.snapshot); setMessage(result.message ?? 'Up to date.'); } else setMessage(result.errors.join(' '));
+    } catch { setMessage('Unable to sync. Try again.'); }
+    setBusy(false);
+  }
+  return <><Button disabled={busy} onClick={() => void run()}>{busy ? 'Checking Stripe\u2026' : 'Sync with Stripe'}</Button><span role="status" className="craft-muted">{message}</span></>;
+}
