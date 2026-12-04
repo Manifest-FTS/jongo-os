@@ -133,6 +133,27 @@ export function BookingWindowsForm() {
 const TEAM_TONE: Record<LiveTeamStatus, 'green' | 'amber' | 'neutral'> = { active: 'green', suspended: 'amber', removed: 'neutral' };
 const TEAM_LABEL: Record<LiveTeamStatus, string> = { active: 'Active', suspended: 'Suspended', removed: 'Removed' };
 
+export function DeleteAccountControl({ member, onDeleted }: { member: Member; onDeleted: () => void }) {
+  const live = useLive();
+  const [confirming, setConfirming] = useState(false), [confirmation, setConfirmation] = useState(''), [message, setMessage] = useState(''), [busy, setBusy] = useState(false);
+  if (!live) return null;
+  async function remove() {
+    setBusy(true); setMessage('');
+    try {
+      const result = await live!.actions.deleteAccount(member.id);
+      if (result.ok) { live!.apply(result.snapshot); onDeleted(); } else setMessage(result.errors.join(' '));
+    } catch { setMessage('Unable to delete. Try again.'); }
+    setBusy(false);
+  }
+  return <section><h3>Permanent deletion</h3><Button className="craft-danger" onClick={() => setConfirming(true)}>Permanently delete account</Button>
+    {confirming && <Dialog title={`Permanently delete ${member.name}?`} onClose={() => setConfirming(false)}>
+      <p>This cannot be undone. Their account, sign-in, bookings, activity and waiver records will be deleted. This does not cancel a Stripe subscription; cancel it first.</p>
+      <label>Type DELETE to confirm<input value={confirmation} onChange={event => setConfirmation(event.target.value)} autoComplete="off" /></label>
+      <p role="alert">{message}</p><div className="craft-actions"><Button onClick={() => setConfirming(false)}>Keep account</Button><Button className="craft-danger" disabled={busy || confirmation !== 'DELETE'} onClick={() => void remove()}>{busy ? 'Deleting...' : 'Delete permanently'}</Button></div>
+    </Dialog>}
+  </section>;
+}
+
 /** Suspend, restore or remove an instructor or team member. Suspending signs them out; removing also cancels their upcoming sessions. History is always kept. */
 export function TeamAccountControls({ id, name, status, self = false }: { id: string; name: string; status: LiveTeamStatus; self?: boolean }) {
   const live = useLive();
