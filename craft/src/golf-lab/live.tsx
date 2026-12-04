@@ -28,6 +28,7 @@ export type LiveResult<T = LiveSnapshot> = { ok: true; snapshot: T; /** A senten
 /** Operations the host performs against its own database. Every one is checked again on the server; the screen only asks. */
 export type LiveActions = {
   commitBookings: (change: LiveCommit) => Promise<LiveResult>;
+  deleteAccount: (memberId: string) => Promise<LiveResult>;
   saveBay: (input: { number?: number; name: string }) => Promise<LiveResult>;
   saveProfile: (input: { name: string; phone: string }) => Promise<LiveResult>;
   /** Starts a confirmed change of the sign-in email: the host emails a link to the current address first. */
