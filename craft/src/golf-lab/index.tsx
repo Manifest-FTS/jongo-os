@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Badge, Button, Card, CraftShell, type CraftPlugin } from '../shell.js';
 import { BookingCalendar, BookingDateControls, BookingEditor } from './booking.js';
 import { BillingView, type MembershipSelector } from './billing.js';
@@ -25,7 +25,7 @@ export { OverviewCards, Onboarding, ProfileView } from './views.js';
 export { BookingCalendar, BookingDateControls, BookingEditor } from './booking.js';
 
 /** Local fixture identity only unless `live` is given; the mounting server must keep the preview gate default-off. With `live`, the screens run on the host's real data and every change goes to the host first. */
-export function GolfLabDemo({ initialView = 'member', initialRole = 'member', accountId = 'm1', membershipSelector, live }: { initialView?: string; initialRole?: Role; accountId?: string; membershipSelector?: MembershipSelector; live?: LiveConfig }) {
+export function GolfLabDemo({ initialView = 'member', initialRole = 'member', accountId = 'm1', membershipSelector, live, headerControls }: { initialView?: string; initialRole?: Role; accountId?: string; membershipSelector?: MembershipSelector; live?: LiveConfig; headerControls?: ReactNode }) {
   // One clock for server and browser: the moment the snapshot was taken (or the frozen fixture day).
   setLiveClock(live ? live.snapshot.now : null);
   setBookingWindows(live?.snapshot.windows ?? null);
@@ -81,7 +81,7 @@ export function GolfLabDemo({ initialView = 'member', initialRole = 'member', ac
   }
   return <LiveProvider value={live ? { ...live, details, team, retiredBays, apply } : null}><CraftShell plugin={plugin} context={{ identity: { ...actor, label: role === 'admin' ? 'Golf Lab team' : adapter.members.find(row => row.id === actor.id)?.name ?? 'Member' }, adapter }} activeView={view} clientNavigation onNavigate={navigate}
     brand={{ name: 'THE GOLF LAB', tagline: 'Practice. With purpose.', homeHref: base + query, sidebarNote: live ? undefined : <a href="/style-guide#platform-member">Design system ↗</a> }}
-    controls={live ? <div className="craft-preview-controls"><Button onClick={() => { void live.actions.signOut().then(() => location.assign('/login?out=1')); }}>Sign out</Button></div> : <div className="craft-preview-controls"><label>Account<select aria-label="Account" value={actor.id} onChange={event => {
+    controls={live ? <div className="craft-preview-controls">{headerControls}<Button onClick={() => { void live.actions.signOut().then(() => location.assign('/login?out=1')); }}>Sign out</Button></div> : <div className="craft-preview-controls"><label>Account<select aria-label="Account" value={actor.id} onChange={event => {
       const id = event.target.value;
       location.assign(id === 'a1' ? '/admin?account=a1' : id === 'i1' ? '/admin/booking?account=i1' : `/portal?account=${id}`);
     }}>{role === 'member' ? adapter.members.filter(row => row.tier !== 'instructor').map(row => <option key={row.id} value={row.id}>{row.name}</option>) : <>{role === 'admin' && <option value="a1">Golf Lab team</option>}{adapter.members.filter(row => row.tier === 'instructor').map(row => <option key={row.id} value={row.id}>{row.name}</option>)}</>}</select></label></div>} /></LiveProvider>;
