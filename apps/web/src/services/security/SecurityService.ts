@@ -54,8 +54,8 @@ export class SecurityService {
     });
 
     // 2. Determine highest severity
-    if (payload.findings.length > 0) {
-      let highestSeverity: SecurityFindingSeverity = "INFO";
+    if (payload.status === "FAILED" || payload.findings.length > 0) {
+      let highestSeverity: SecurityFindingSeverity = payload.status === "FAILED" ? "HIGH" : "INFO";
       const levels: Record<SecurityFindingSeverity, number> = {
         "INFO": 0, "LOW": 1, "MEDIUM": 2, "HIGH": 3, "CRITICAL": 4
       };
@@ -80,12 +80,17 @@ export class SecurityService {
       // 4. Dispatch Notifications
       if (organizationId) {
         await this.notificationService.dispatchToOrganization(organizationId, {
-          title: `Security Alert: ${payload.findings.length} findings in ${payload.environment} environment`,
-          message: `Scanner ${payload.scanner} detected security issues.`,
+          title: payload.status === "FAILED"
+            ? `Security scan failed in ${payload.environment} environment`
+            : `Security Alert: ${payload.findings.length} findings in ${payload.environment} environment`,
+          message: payload.status === "FAILED"
+            ? `Scanner ${payload.scanner} could not complete. Review the scan error details.`
+            : `Scanner ${payload.scanner} detected security issues.`,
           severity: highestSeverity,
           metadata: {
             resourceId: payload.resourceId,
             scanId: scanResult.id,
+            status: payload.status,
             topFinding: payload.findings[0]?.signature || "Unknown"
           }
         });

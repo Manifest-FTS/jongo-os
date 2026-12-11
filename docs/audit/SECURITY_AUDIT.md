@@ -79,6 +79,16 @@ Backup/restore/privacy/SFTP scripts are bash strings with `shQuote` escaping, ex
 All WordPress containers run on one host on Coolify's network. `coolify-infrastructure/tmp_sweep_injected_signature.sh` and `tmp_quarantine_sohps_theme.sh` show a real injection incident handled by hand. `SecuritySchedulerWorker` is a stub.
 **Fix:** per-site Docker network, read-only core where possible, `DISALLOW_FILE_EDIT`, scheduled signature/ClamAV scan job, upload scanning, alerting.
 
+**Operational follow-up (2026-12-11):** [WordPress security policy](../wordpress-security-policy.md)
+and hourly host IOC/daily raw-file ClamAV jobs now define reversible containment,
+fleet triage and reviewer alerts. Confirmed fleet payloads were quarantined,
+verified core files restored, affected sessions/salts rotated, file editors
+disabled and read-only Apache upload protections tested on all 16 sites.
+Archive-expanded scanning, entry-point investigation, coordinated credential
+rotation, package integrity and 24h/72h recurrence checks remain closure gates;
+these controls do not certify host isolation or a malware-free fleet. See the
+[Fuscarino incident record](../incidents/fuscarino-2026-12-11.md).
+
 ### S-13/S-14 — Hardening
 Type the Prisma client; add TOTP 2FA and a session-version column to revoke JWTs.
 

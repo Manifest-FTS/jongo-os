@@ -1,0 +1,10 @@
+/var/log/jongo-wordpress-security-scan.jsonl /var/log/jongo-wordpress-antivirus-scan.jsonl {
+    su root root
+    daily
+    rotate 14
+    compress
+    delaycompress
+    missingok
+    notifempty
+    create 0600 root root
+}
