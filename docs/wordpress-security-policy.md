@@ -2,7 +2,10 @@
 
 ## Ownership and operating rules
 
-Incident review owner: **arunj@manifestfts.com**. The on-call operator performs
+Incident reviewers: **Jongo platform admins** (users with the `super_admin` or
+`admin` role, a PlatformAdmin grant, or the bootstrap admin email). Arun is the
+named reviewer. Nobody is hardcoded in tooling: adding or removing a platform
+admin in Jongo changes who receives security alerts. The on-call operator performs
 urgent, reversible containment; the reviewer approves ambiguous content removal,
 package replacement, credential rotation coordination and incident closure.
 
@@ -114,7 +117,7 @@ because every new family here was first found by a diff, not a signature.
 
 Who may act on a finding:
 
-| Situation | On-call acts immediately (reversible, logged) | Needs arunj@manifestfts.com |
+| Situation | On-call acts immediately (reversible, logged) | Needs platform-admin review (Arun) |
 |---|---|---|
 | Hash-confirmed webshell, dropper, lock `.htaccess` or file absent from the official release | Quarantine with manifest; restore official copy | Review the manifest within one business day |
 | Injected block inside a legitimate file | Remove only the verified injected block, back up the original, `php -l` | Approve if the boundary is ambiguous |
@@ -227,18 +230,41 @@ journalctl -u jongo-wordpress-security-scan.service -u jongo-wordpress-security-
 
 Normalize Windows CRLF to LF when transferring scripts to Linux. Do not truncate
 an existing report log when updating an installation. Findings
-intentionally make the oneshot service fail and trigger an `authpriv.alert`
-message naming the reviewer and local report location. JSON reports are root-only
-and rotated daily. The alert unit also invokes the
-[metadata-only notification helper](../scripts/host/wordpress-security-notify.py)
-inside the existing Jongo production container, using its existing SMTP2GO
-configuration. The host environment file stores only the validated service UUID,
-not mail credentials. Notification errors fail explicitly; the helper requires
-provider acknowledgment. **Provider acceptance is not mailbox receipt.** Verify
-receipt with the reviewer and forward alerts to on-call monitoring. Until receipt is
-verified, the on-call must inspect the report at least daily and after every run
-with nonzero status. Escalate confirmed backdoors immediately; triage other
-findings within one business day.
+intentionally make the oneshot service fail, which triggers an `authpriv.alert`
+syslog message and the alert unit. JSON reports are root-only and rotated daily.
+
+### How platform admins are alerted
+
+The alert unit runs the
+[notification helper](../scripts/host/wordpress-security-notify.py), which
+summarises the latest IOC and ClamAV reports as **metadata only**: status, counts,
+rule names and site IDs, never paths' contents, payloads or credentials. It runs
+`node` inside the Jongo production container and posts to
+[`POST /api/internal/security/admin-alert`](../apps/web/src/app/api/internal/security/admin-alert/route.ts)
+on `127.0.0.1` with the container's existing machine token
+(`BACKUP_RECONCILE_TOKEN`, local requests only). Jongo then
+[notifies every platform admin](../apps/web/src/lib/platform-admin-alerts.ts):
+an in-app notification for each one, and the branded Jongo email for each one
+who has not turned email notifications off.
+
+If the route is unavailable (not deployed, app down, nothing delivered), the
+helper falls back to a plain-text email to the same platform admins, resolved
+from the Jongo database and sent through the existing SMTP2GO configuration. If
+both paths fail, it exits 2 and the syslog alert is the only signal. The host
+environment file stores only the validated service UUID, not tokens or mail
+credentials.
+
+For a one-off incident summary, write the alert as JSON (`subject`, `message` in
+Jongo rich text, optional `tone`, `badgeLabel`, `rows`, `callout`,
+`actionLinkLabel`, `actionLinkUrl` (https only)) and send it with
+`wordpress-security-notify.py --service-uuid "$JONGO_SERVICE_UUID" --payload-file summary.json`.
+Use `--dry-run` to print the payload first. Every incident must end with such a
+summary listing what was done and the next steps for the reviewer.
+
+**Provider acceptance is not mailbox receipt.** Confirm the in-app notification
+appears for the reviewer. Until receipt is verified, the on-call must inspect the
+report at least daily and after every run with nonzero status. Escalate confirmed
+backdoors immediately; triage other findings within one business day.
 
 The existing `SecuritySchedulerWorker` is a placeholder and is not the scheduler
 for this policy. The development-branch ClamAV report sender and internal API now

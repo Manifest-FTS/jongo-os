@@ -106,7 +106,7 @@ def main():
         elif site["review"] and code == 0:
             code = 1
     print(json.dumps({"scope": "wordpress.org plugin checksums; premium/custom plugins unverified",
-                      "reviewOwner": "arunj@manifestfts.com", "sites": sites}, indent=1))
+                      "reviewOwner": "Jongo platform admins", "sites": sites}, indent=1))
     return code
 
 

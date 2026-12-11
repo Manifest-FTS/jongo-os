@@ -314,7 +314,7 @@ def antivirus_fleet(jobs=3, site_timeout=10800):
         "engine": version,
         "filesScanned": None if None in counts else sum(counts),
         "durationSeconds": round(time.monotonic() - started),
-        "reviewOwner": "arunj@manifestfts.com",
+        "reviewOwner": "Jongo platform admins",
         "sites": sites,
         "errors": errors,
     }, code
@@ -380,7 +380,7 @@ def main():
             report, code = antivirus_fleet(args.av_jobs, args.av_site_timeout)
             print(json.dumps(report))
             if code:
-                print("WordPress antivirus scan requires review: arunj@manifestfts.com", file=sys.stderr)
+                print("WordPress antivirus scan requires review by Jongo platform admins", file=sys.stderr)
             return code
         sites = scan_fleet() if args.fleet else [scan_tree(args.root)]
         errors = sum(len(site["errors"]) for site in sites)
@@ -390,7 +390,7 @@ def main():
             "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(),
             "status": "INCOMPLETE" if errors else "REVIEW_REQUIRED" if findings else "NO_INDICATORS",
             "scope": "Known file IOCs and executable uploads; not a malware-free certification",
-            "reviewOwner": "arunj@manifestfts.com",
+            "reviewOwner": "Jongo platform admins",
             "sites": sites,
         }
     except (OSError, ValueError, KeyError, IndexError, subprocess.SubprocessError) as error:
@@ -398,7 +398,7 @@ def main():
         report = {"status": "INCOMPLETE", "errors": [str(error)]}
     print(json.dumps(report))
     if code:
-        print("WordPress security scan requires review: arunj@manifestfts.com", file=sys.stderr)
+        print("WordPress security scan requires review by Jongo platform admins", file=sys.stderr)
     return code
 
 

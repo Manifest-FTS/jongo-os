@@ -2,7 +2,8 @@
 
 Status: **containment, fleet remediation and residual sweep completed (latest
 scans clean); incident remains open pending owner actions and 24h/72h rechecks**.
-Review owner: **arunj@manifestfts.com**.
+Reviewers: **Jongo platform admins** (named reviewer: Arun), alerted through
+Jongo's in-app and branded email admin notifications.
 Follow the [WordPress security policy](../wordpress-security-policy.md).
 
 ## Scope and evidence
@@ -66,9 +67,9 @@ Follow the [WordPress security policy](../wordpress-security-policy.md).
   16 running WordPress containers and intentionally returned a failed service
   status because other sites require review. The local alert unit completed
   successfully. Root-only JSON reports and logrotate configuration were verified.
-- A one-time sanitized incident/review notification to `arunj@manifestfts.com`
-  was accepted by the existing SMTP2GO provider. Mailbox receipt was not verified;
-  recurring email delivery is **not** configured by the timer.
+- A one-time sanitized incident/review notification was sent directly through
+  SMTP2GO to a hardcoded reviewer address (historical; superseded by the
+  platform-admin alert flow below).
 
 ## Initial fleet review queue (historical)
 
@@ -150,9 +151,10 @@ heuristic match. Evidence and per-site backups are restricted to
   A fresh bounded raw-file retry was started after the later malware removals;
   inspect its latest service/report status rather than assuming completion.
 - Hourly IOC and daily raw-file AV timers, root-only rotated reports and
-  recurring metadata-only reviewer email alerts are installed. SMTP2GO provider
-  acceptance was verified through the existing Jongo production configuration;
-  reviewer mailbox receipt still requires confirmation.
+  recurring metadata-only alerts to **all Jongo platform admins** are installed
+  (see the policy's "How platform admins are alerted"). Until this branch is
+  deployed, alerts use the host fallback (plain-text email to the platform
+  admins resolved from the Jongo database).
 - Development-branch application changes harden the scan-report HMAC, streamed
   2 MiB body limit, payload/date/count validation and five-minute timestamp TTL.
   Missing secrets fail closed; incomplete scans notify even with no findings.
@@ -243,8 +245,19 @@ paths, hashes and token names on the server.
 - Full parallel ClamAV raw-file run (definitions 28208): **NO_INDICATORS**,
   375,091 files, 2,027 s, no errors, completed 18:11 UTC. Archives not expanded.
 - Core-extras diff: only `wp-config-docker.php` (benign template) remains, plus
-  w59vqz's `.tmb/` (empty elFinder thumbnails). Orphan volume `dohwcj` (WP 7.1)
-  has no release zip and was not diffed.
+  w59vqz's `.tmb/` (empty elFinder thumbnails).
+- 2026-12-11 ~18:30 UTC: orphan volume `dohwcj` hash-compared against the
+  checksum-verified official WordPress 7.1 package: **3,338 core files match,
+  none missing, no extras**, no PHP in uploads.
+- Inactive WP File Manager 8.0.6 on fuscarino.com (directly web-reachable)
+  quarantined with a 916-file manifest to
+  `residual2-20261211T180659Z/a11fc6-inactive-wp-file-manager/` (restore
+  command in its README); its endpoint now returns 404, the site returns 200.
+- Fleet IOC rescan after these changes: **NO_INDICATORS, 217,211 files, 0
+  errors**. Host scan/notifier tests: 22 passed.
+- Branded incident summary (what was done + next steps for Arun) sent through
+  Jongo to both platform admins: 2 in-app notifications created, 2 branded
+  emails accepted by SMTP2GO.
 - Plugin checksum verification: remaining differences are version skew
   (ACF Updater, AI1WM `storage/index.php`, Akismet abilities, Forminator addons,
   Redirection `api/`, Yoast `src/`, Events Calendar/Event Tickets Harbor).
@@ -278,10 +291,10 @@ paths, hashes and token names on the server.
   and scheduled content as well as files throughout the recurrence window.
 - Trusted vendor reinstall of premium plugins on txgklf (Elementor Pro, Toolset,
   CRED, Smart Slider Pro, WP Defender, Smush Pro, etc.); only droppers/locks were
-  removed from them. Decide whether unused WP File Manager stays installed.
+  removed from them.
 - Owners: reissue access for Fuscarino author 1 and aptennis owners; confirm
   whether aptennis `Admin` (2022) and test-site user "yun" are legitimate.
-- Offline archive-expanded AV scan; diff orphan `dohwcj` against WP 7.1.
+- Offline archive-expanded AV scan.
   Determine the entry point; it has **not** been established.
 - Coordinate administrator passwords/application passwords, salts, DB and
   exposed hosting/API/SSH credentials with their owners. Application-password
@@ -289,7 +302,8 @@ paths, hashes and token names on the server.
   one on `m7qt76qb6d34oenuxota22gd`, zero on the other eight affected sites.
 - Preserve read-only upload enforcement in managed compose updates and retest
   after redeployments. Keep legitimate static content working.
-- Confirm reviewer mailbox receipt/on-call forwarding, inventory stopped sites
+- Deploy this branch so alerts use the branded Jongo flow, and confirm the
+  reviewer sees the in-app notification. Inventory stopped sites
   and inspect the host/control plane if evidence
   indicates broader compromise.
 - Recheck after 24 hours and 72 hours. Do not declare the site or fleet clean

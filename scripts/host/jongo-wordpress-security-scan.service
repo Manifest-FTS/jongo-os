@@ -1,5 +1,5 @@
 [Unit]
-Description=Read-only WordPress fleet IOC scan (review owner arunj@manifestfts.com)
+Description=Read-only WordPress fleet IOC scan (reviewed by Jongo platform admins)
 After=docker.service
 Requires=docker.service
 OnFailure=jongo-wordpress-security-alert.service
