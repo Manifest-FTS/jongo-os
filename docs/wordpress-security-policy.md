@@ -38,6 +38,9 @@ Shared hosting is a reason to inspect the fleet, not proof of cross-site spread.
    Save its IDs and original statuses. Move confirmed injected posts to `draft`
    to remove them from public listings. Hold ambiguous posts for review; preserve
    legitimate posts, pages, media, revisions and custom post types.
+   Inspect scheduled (`future`) posts as well as published posts, and repeat
+   database/public checks after file remediation: cleaned files do not revoke
+   stolen publishing credentials or eliminate scheduled spam.
 4. Disable confirmed malicious plugin entries and move payloads outside the
    webroot. Disabling a plugin is insufficient: its PHP can still be requested
    directly, and copies may be injected into legitimate theme/plugin files.
@@ -45,8 +48,18 @@ Shared hosting is a reason to inspect the fleet, not proof of cross-site spread.
    sessions. Keep account/content evidence. Coordinate password and application
    password resets for legitimate administrators; rotate salts, DB credentials
    and exposed hosting/API/SSH credentials through their managed configuration.
-6. Restart only the affected PHP container when necessary to clear OPcache,
-   wait for readiness and purge the site's caches through approved mechanisms.
+   Renewed publishing requires immediate containment: preserve the new post and
+   request-log window, correlate author/route, and rotate suspected publishing
+   access while arranging secure owner access reissue. Restrict an abused
+   integration endpoint on that site only; document its impact and reviewer
+   approval before restoring it. Do not log request bodies or credentials.
+6. After repairing executable code, terminate the affected container's PHP
+   workers and start fresh workers; an Apache graceful reload alone can retain
+   compromised processes/OPcache. If files are being rewritten, stop that
+   container, preserve the rewritten files, restore verified files while stopped,
+   then start it and wait for readiness. Recheck hashes through repeated fresh
+   requests before reopening unrestricted access. Purge the site's caches
+   through approved mechanisms.
    Check a cache-busted and ordinary public homepage, legitimate page and feed;
    verify spam is no longer published and removed URLs are not still cached.
 7. If persistence cannot be safely removed, restrict the affected site's ingress
@@ -61,10 +74,14 @@ content/files, using recorded IDs and original statuses.
 [The host IOC scanner](../scripts/host/wordpress-security-scan.py) discovers
 running `wordpress-<uuid>` containers and reads their verified named volumes.
 It never executes PHP, follows symlinks, queries credentials or mutates site files.
-It reports known incident signatures, executable uploads, symlinks and read errors.
+It reports known incident signatures, heavily obfuscated PHP control flow,
+executable uploads, symlinks and read errors.
 Exit codes: `0` no known indicators; `1` findings requiring review; `2` incomplete.
 Bind-mounted or stopped sites require a separate offline inventory/scan. The IOC
-scan covers PHP/config/script/icon files up to 16 MiB, not all media or archives.
+scan covers PHP/config/script/icon files up to 16 MiB and other files whose first
+4 KiB contain PHP markers, including disguised media. It does not verify all media
+or expand archives. Strictly empty/standard harmless upload indexes are ignored;
+appended injections are not. Obfuscation findings require review, not deletion.
 
 Run it hourly, immediately after deployments/imports and after each remediation.
 The timer's single service prevents overlapping scheduled runs. Review the fleet,
@@ -74,7 +91,11 @@ timestamps, imports and shared credentials before alleging lateral movement.
 
 Additional required incident checks:
 
-- Official WordPress core checksums for the installed version/locale, plus
+- Official WordPress core checksums for the installed version/locale, obtained
+  from the trusted WordPress distribution and compared without executing the
+  site's PHP. Verify again after fresh workers serve requests; IOC absence is
+  not a proxy for integrity. Repeat after imports/deployments and at incident
+  follow-up checkpoints. Also inspect
   unexpected root/core files, `.user.ini`, `.htaccess`, cron jobs, MU plugins,
   drop-ins, scheduled hooks, admin capabilities and application passwords.
 - Trusted vendor/package comparison for active **and inactive** themes/plugins.
@@ -83,7 +104,14 @@ Additional required incident checks:
   licensed vendor distribution, not an unofficial download.
 - ClamAV/LMD with current definitions and explicit exit-code handling. Record
   engine/version, definition age, start/end time, scanned files and errors.
-  Missing engines, stale definitions or scan errors block closure.
+  Missing engines, definitions older than 48 hours, scan limits, timeouts or
+  unreadable files block closure. The daily host job scans raw files with
+  archive expansion disabled and symlink following off; archives require a
+  separately bounded offline expanded scan. Never quarantine an archive solely
+  for an engine limit warning.
+  The legacy authenticated sender bounds engine execution to 30 minutes,
+  version lookup to 30 seconds and report delivery to 60 seconds; deadline
+  failures are failures, not completed scans.
 - Review access/authentication/deployment logs, publishing activity, vulnerable
   plugin versions and import history. Finding a backdoor is not proof of the
   initial entry point.
@@ -98,41 +126,82 @@ On the client-app host, copy the scanner and units from
 
 ```sh
 python3 -m unittest discover -s scripts/host -p test_wordpress_security_scan.py -v
+python3 -m unittest discover -s scripts/host -p test_wordpress_security_notify.py -v
+bash -n apps/web/scripts/security/jongo-lmd-scanner.sh
+python3 -m unittest discover -s apps/web/scripts/security -p test_jongo_lmd_scanner.py -v
 install -d -m 0755 /usr/local/lib/jongo
 install -m 0755 scripts/host/wordpress-security-scan.py /usr/local/lib/jongo/
+install -m 0755 scripts/host/wordpress-security-notify.py /usr/local/lib/jongo/
+install -m 0644 scripts/host/jongo-wordpress-upload-security.conf /usr/local/lib/jongo/
 install -m 0644 scripts/host/jongo-wordpress-security-scan.service /etc/systemd/system/
 install -m 0644 scripts/host/jongo-wordpress-security-scan.timer /etc/systemd/system/
+install -m 0644 scripts/host/jongo-wordpress-antivirus-scan.service /etc/systemd/system/
+install -m 0644 scripts/host/jongo-wordpress-antivirus-scan.timer /etc/systemd/system/
 install -m 0644 scripts/host/jongo-wordpress-security-alert.service /etc/systemd/system/
 install -m 0644 scripts/host/jongo-wordpress-security-scan.logrotate /etc/logrotate.d/jongo-wordpress-security-scan
 test -e /var/log/jongo-wordpress-security-scan.jsonl || install -m 0600 /dev/null /var/log/jongo-wordpress-security-scan.jsonl
-systemd-analyze verify /etc/systemd/system/jongo-wordpress-security-*.service /etc/systemd/system/jongo-wordpress-security-scan.timer
+test -e /var/log/jongo-wordpress-antivirus-scan.jsonl || install -m 0600 /dev/null /var/log/jongo-wordpress-antivirus-scan.jsonl
+read -r -p "Jongo production service UUID: " JONGO_SERVICE_UUID
+[[ "$JONGO_SERVICE_UUID" =~ ^[a-z0-9]{20,40}$ ]] || exit 2
+(umask 077; printf 'JONGO_SERVICE_UUID=%s\n' "$JONGO_SERVICE_UUID" > /etc/jongo-wordpress-security.env)
+chmod 0600 /etc/jongo-wordpress-security.env
+# Install ClamAV/freshclam through the host package manager if missing.
+clamscan --version
+systemctl enable --now clamav-freshclam.service
+systemd-analyze verify /etc/systemd/system/jongo-wordpress-*.service /etc/systemd/system/jongo-wordpress-*.timer
 systemctl daemon-reload
-systemctl enable --now jongo-wordpress-security-scan.timer
+systemctl enable --now jongo-wordpress-security-scan.timer jongo-wordpress-antivirus-scan.timer
 systemctl start jongo-wordpress-security-scan.service
-systemctl list-timers jongo-wordpress-security-scan.timer --no-pager
+systemctl start --no-block jongo-wordpress-antivirus-scan.service
+systemctl start jongo-wordpress-security-alert.service
+systemctl list-timers 'jongo-wordpress-*' --no-pager
 journalctl -u jongo-wordpress-security-scan.service -u jongo-wordpress-security-alert.service --no-pager -n 30
 ```
 
-Do not truncate an existing report log when updating an installation. Findings
+Normalize Windows CRLF to LF when transferring scripts to Linux. Do not truncate
+an existing report log when updating an installation. Findings
 intentionally make the oneshot service fail and trigger an `authpriv.alert`
 message naming the reviewer and local report location. JSON reports are root-only
-and rotated daily. Forward this alert through the organization's approved
-monitoring/mail system to the reviewer and on-call, and test delivery. **A local
-syslog message does not establish that an email was sent.** Until delivery is
+and rotated daily. The alert unit also invokes the
+[metadata-only notification helper](../scripts/host/wordpress-security-notify.py)
+inside the existing Jongo production container, using its existing SMTP2GO
+configuration. The host environment file stores only the validated service UUID,
+not mail credentials. Notification errors fail explicitly; the helper requires
+provider acknowledgment. **Provider acceptance is not mailbox receipt.** Verify
+receipt with the reviewer and forward alerts to on-call monitoring. Until receipt is
 verified, the on-call must inspect the report at least daily and after every run
 with nonzero status. Escalate confirmed backdoors immediately; triage other
 findings within one business day.
 
 The existing `SecuritySchedulerWorker` is a placeholder and is not the scheduler
-for this policy. The existing ClamAV reporting script suppresses scanner errors;
-do not use it or the internal scan-report endpoint as clean-scan evidence until
-their failure handling/authentication have been hardened and tested.
+for this policy. The development-branch ClamAV report sender and internal API now
+reject incomplete scans, absent HMAC secrets, malformed reports, expired/future
+timestamps and oversized streamed bodies; failed scans escalate even without
+findings. These application changes require review and deployment before relying
+on the live API. The host jobs operate independently of that API.
 
 ## Preventing recurrence and closure
 
 - Deny executable files in uploads at Apache configuration level, mounted
   read-only per site and persisted in Coolify compose configuration. Test nested
-  uploads and normal images. A writable upload `.htaccess` alone is insufficient.
+  uploads and normal images. Use the
+  [authoritative template](../scripts/host/jongo-wordpress-upload-security.conf):
+  server-level path denial plus non-overridable PHP engine disabling. FilesMatch
+  alone can be bypassed by child `.htaccess`. Test nested PHP denial even with
+  child authorization overrides, a disguised JPG with a forced PHP handler and
+  attempted engine re-enable, and ordinary static content.
+  The current host shares `/data/coolify/shared/apache/zz-large-upload.conf`,
+  read-only at `/etc/apache2/conf-enabled/zz-large-upload.conf` in all 16 sites.
+  Preserve existing upload limits and modify the host file in place so existing
+  bind-mounted inodes remain valid; validate Apache configuration before reload.
+  A writable upload `.htaccess` alone is insufficient.
+  For this open incident, the
+  [temporary Fuscarino-only XML-RPC guard](../scripts/host/jongo-fuscarino-incident-containment.conf)
+  is also appended to that read-only shared configuration. It blocks primary,
+  www and fallback XML-RPC routes without changing other sites. Preserve this
+  separate block when updating the shared upload template. Removing it requires
+  reviewer approval after account/integration recovery; validate Apache config
+  and actual HTTP denial/normal site responses after either change.
 - Disable the theme/plugin editor (`DISALLOW_FILE_EDIT`); restrict direct file
   modification where the managed update workflow supports it. Remove unused
   file-manager plugins after approval and maintain trusted package inventory.
@@ -147,4 +216,4 @@ their failure handling/authentication have been hardened and tested.
   24-hour and 72-hour follow-up checks. Record unresolved risks explicitly.
 
 See the [Fuscarino incident record](incidents/fuscarino-2026-12-11.md) for the
-initial response and outstanding fleet review.
+initial response, approved fleet remediation and remaining closure gates.

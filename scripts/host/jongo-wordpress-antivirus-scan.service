@@ -1,0 +1,19 @@
+[Unit]
+Description=Daily WordPress fleet ClamAV raw-file scan
+After=docker.service
+Requires=docker.service
+OnFailure=jongo-wordpress-security-alert.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /usr/local/lib/jongo/wordpress-security-scan.py --fleet --antivirus
+User=root
+UMask=0077
+Nice=15
+IOSchedulingClass=idle
+TimeoutStartSec=35min
+StandardOutput=append:/var/log/jongo-wordpress-antivirus-scan.jsonl
+StandardError=journal
+ReadOnlyPaths=/var/lib/docker/volumes
+NoNewPrivileges=yes
+PrivateTmp=yes

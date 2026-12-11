@@ -78,7 +78,8 @@ Startup behavior:
 ## WordPress Security Operations
 
 Follow the [WordPress security policy](docs/wordpress-security-policy.md) for
-spam containment, malware evidence, hourly fleet scanning and developer review.
+spam containment, malware evidence, hourly IOC/daily antivirus fleet scanning,
+recurring reviewer alerts and upload-execution protection.
 The host scanner is read-only; findings and incomplete scans require escalation,
 not automatic deletion or a clean-site declaration.
 

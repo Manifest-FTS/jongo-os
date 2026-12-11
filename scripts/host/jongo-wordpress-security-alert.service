@@ -3,6 +3,8 @@ Description=Escalate WordPress fleet scan findings or errors to local monitoring
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/logger -p authpriv.alert -t jongo-wordpress-security "WordPress fleet scan requires review by arunj@manifestfts.com; inspect /var/log/jongo-wordpress-security-scan.jsonl and jongo-wordpress-security-scan.service. Local alert only; email delivery must be configured separately."
+EnvironmentFile=/etc/jongo-wordpress-security.env
+ExecStart=/usr/bin/logger -p authpriv.alert -t jongo-wordpress-security "WordPress fleet scan requires review by arunj@manifestfts.com; inspect IOC/antivirus service status and /var/log/jongo-wordpress-*-scan.jsonl. Mail-provider acknowledgment is not mailbox receipt."
+ExecStart=/usr/bin/python3 /usr/local/lib/jongo/wordpress-security-notify.py --service-uuid ${JONGO_SERVICE_UUID}
 User=root
 NoNewPrivileges=yes

@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily WordPress fleet antivirus triage
+
+[Timer]
+OnCalendar=*-*-* 03:00:00
+RandomizedDelaySec=15min
+Persistent=true
+Unit=jongo-wordpress-antivirus-scan.service
+
+[Install]
+WantedBy=timers.target

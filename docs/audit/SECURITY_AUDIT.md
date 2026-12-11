@@ -80,9 +80,13 @@ All WordPress containers run on one host on Coolify's network. `coolify-infrastr
 **Fix:** per-site Docker network, read-only core where possible, `DISALLOW_FILE_EDIT`, scheduled signature/ClamAV scan job, upload scanning, alerting.
 
 **Operational follow-up (2026-12-11):** [WordPress security policy](../wordpress-security-policy.md)
-and an hourly host IOC scanner now define reversible containment, fleet triage
-and review ownership. This is not a complete AV engine or a replacement for
-the remaining isolation, credential and package-integrity controls. See the
+and hourly host IOC/daily raw-file ClamAV jobs now define reversible containment,
+fleet triage and reviewer alerts. Confirmed fleet payloads were quarantined,
+verified core files restored, affected sessions/salts rotated, file editors
+disabled and read-only Apache upload protections tested on all 16 sites.
+Archive-expanded scanning, entry-point investigation, coordinated credential
+rotation, package integrity and 24h/72h recurrence checks remain closure gates;
+these controls do not certify host isolation or a malware-free fleet. See the
 [Fuscarino incident record](../incidents/fuscarino-2026-12-11.md).
 
 ### S-13/S-14 — Hardening

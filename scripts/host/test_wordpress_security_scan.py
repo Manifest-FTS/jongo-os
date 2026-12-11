@@ -3,6 +3,9 @@ import os
 from pathlib import Path
 import tempfile
 import unittest
+import datetime
+import hashlib
+import subprocess
 from unittest.mock import patch
 
 
@@ -62,6 +65,111 @@ class ScanTests(unittest.TestCase):
         with patch.object(scanner, "scan_fleet", return_value=[result]), \
                 patch("sys.argv", ["scanner", "--fleet"]), patch("builtins.print"):
             self.assertEqual(scanner.main(), 1)
+
+    def test_harmless_upload_indexes_do_not_hide_appended_injections(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            uploads = root / "wp-content" / "uploads"
+            uploads.mkdir(parents=True)
+            (uploads / "empty.php").write_bytes(b"")
+            (uploads / "index.php").write_bytes(b"<?php\r\n// Silence is golden\r\n?>")
+            (uploads / "injected.php").write_bytes(
+                b"<?php eval/*j63cc*/($_POST['x']); ?><?php\n// Silence is golden.\n?>")
+            result = scanner.scan_tree(root)
+            self.assertEqual({item["path"] for item in result["findings"]},
+                             {"wp-content/uploads/injected.php"})
+            self.assertIn("commented-eval-loader",
+                          {item["rule"] for item in result["findings"]})
+
+    def test_php_disguised_as_media_is_scanned(self):
+        with tempfile.TemporaryDirectory() as directory:
+            uploads = Path(directory) / "wp-content" / "uploads"
+            uploads.mkdir(parents=True)
+            (uploads / "playlist.m3u8").write_bytes(
+                b"<?php include base64_decode('c2hlbGwucGhw');")
+            result = scanner.scan_tree(directory)
+            self.assertEqual({item["rule"] for item in result["findings"]},
+                             {"executable-upload-review", "encoded-include-loader"})
+
+    def test_binary_short_tag_sequence_is_not_treated_as_php(self):
+        with tempfile.TemporaryDirectory() as directory:
+            uploads = Path(directory) / "wp-content" / "uploads"
+            uploads.mkdir(parents=True)
+            (uploads / "photo.jpg").write_bytes(b"\xff\xd8\xff\x00<?=\xa4\xa5\x00")
+            result = scanner.scan_tree(directory)
+            self.assertEqual(result["findings"], [])
+
+    def test_commented_zip_callback_is_not_a_compressed_loader(self):
+        with tempfile.TemporaryDirectory() as directory:
+            (Path(directory) / "zip.php").write_bytes(
+                b"<?php $content = gzinflate($buffer);\n// eval('$result = callback();');")
+            self.assertEqual(scanner.scan_tree(directory)["findings"], [])
+
+    def test_obfuscated_core_index_requires_review_without_evaluating_php(self):
+        with tempfile.TemporaryDirectory() as directory:
+            (Path(directory) / "index.php").write_bytes(
+                b"<?php\n" + b"goto hidden_label; hidden_label: " * 20)
+            (Path(directory) / "ordinary.php").write_bytes(b"<?php goto cleanup; cleanup: exit;")
+            result = scanner.scan_tree(directory)
+            self.assertEqual([(item["path"], item["rule"], item["line"])
+                              for item in result["findings"]],
+                             [("index.php", "obfuscated-control-flow-review", 2)])
+            self.assertFalse(result["errors"])
+
+    def test_confirmed_webshell_hash_catches_files_without_signature_patterns(self):
+        with tempfile.TemporaryDirectory() as directory:
+            content = b"<?php /* known standalone webshell fixture */"
+            (Path(directory) / "helper.php").write_bytes(content)
+            (Path(directory) / "different.php").write_bytes(content + b"\n")
+            with patch.object(scanner, "KNOWN_WEBSHELL_HASHES",
+                              {hashlib.sha256(content).hexdigest()}):
+                result = scanner.scan_tree(directory)
+            self.assertEqual([(item["path"], item["rule"]) for item in result["findings"]],
+                             [("helper.php", "confirmed-webshell-hash")])
+
+    def test_antivirus_limits_are_incomplete_not_clean_or_malware(self):
+        version = "ClamAV 1.5.5/28208/" + datetime.datetime.now(
+            datetime.timezone.utc).strftime("%a %b %d %H:%M:%S %Y")
+        outputs = [
+            subprocess.CompletedProcess([], 0, stdout=version, stderr=""),
+            subprocess.CompletedProcess([], 1, stdout=(
+                "/volume/package.zip: Heuristics.Limits.Exceeded.MaxFiles FOUND\n"
+                "Scanned files: 2\n"), stderr="")
+        ]
+        with patch.object(scanner.subprocess, "run", side_effect=outputs), \
+                patch.object(scanner, "wordpress_containers", return_value=["wordpress-site"]), \
+                patch.object(scanner, "wordpress_volume", return_value=("volume", Path("/volume"))):
+            report, code = scanner.antivirus_fleet()
+        self.assertEqual(code, 2)
+        self.assertEqual(report["status"], "INCOMPLETE")
+        self.assertEqual(report["filesScanned"], 2)
+        self.assertEqual(report["sites"][0]["findings"], [])
+
+    def test_antivirus_rejects_stale_definitions_before_scanning(self):
+        old = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=3)
+        version = "ClamAV 1.5.5/28208/" + old.strftime("%a %b %d %H:%M:%S %Y")
+        with patch.object(scanner.subprocess, "run", return_value=
+                          subprocess.CompletedProcess([], 0, stdout=version, stderr="")) as run:
+            with self.assertRaisesRegex(ValueError, "stale"):
+                scanner.antivirus_fleet()
+            self.assertEqual(run.call_count, 1)
+
+    def test_antivirus_timeout_preserves_engine_and_partial_detections(self):
+        version = "ClamAV 1.5.5/28208/" + datetime.datetime.now(
+            datetime.timezone.utc).strftime("%a %b %d %H:%M:%S %Y")
+        with patch.object(scanner.subprocess, "run", side_effect=[
+                subprocess.CompletedProcess([], 0, stdout=version, stderr=""),
+                subprocess.TimeoutExpired(["clamscan"], 1800,
+                                          output=b"/volume/shell.php: PHP.Webshell FOUND\n")]), \
+                patch.object(scanner, "wordpress_containers", return_value=["wordpress-site"]), \
+                patch.object(scanner, "wordpress_volume", return_value=("volume", Path("/volume"))):
+            report, code = scanner.antivirus_fleet()
+        self.assertEqual(code, 2)
+        self.assertEqual(report["status"], "INCOMPLETE")
+        self.assertEqual(report["engine"], version)
+        self.assertIsNone(report["filesScanned"])
+        self.assertEqual(report["sites"][0]["findings"],
+                         [{"path": "shell.php", "signature": "PHP.Webshell"}])
 
 
 if __name__ == "__main__":

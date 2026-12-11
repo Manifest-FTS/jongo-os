@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import type Stripe from "stripe";
 import { getStripeClient } from "@/lib/stripe";
 import { applySubscriptionEvent } from "@/lib/billing/subscription-events";
+import { readBoundedRequestBody } from "@/lib/bounded-request-body";
 
 export const runtime = "nodejs";
 
@@ -24,29 +25,14 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Webhook receiving is not configured." }, { status: 503 });
   }
 
-  // Bound actual streamed bytes, not the caller-controlled Content-Length.
-  const reader = req.body?.getReader();
-  const chunks: Uint8Array[] = [];
-  let bytes = 0;
-  try {
-    if (reader) {
-      while (true) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        bytes += value.byteLength;
-        if (bytes > 1024 * 1024) {
-          await reader.cancel();
-          return NextResponse.json({ error: "Webhook body too large" }, { status: 413 });
-        }
-        chunks.push(value);
-      }
-    }
-  } catch {
-    return NextResponse.json({ error: "Invalid webhook body" }, { status: 400 });
-  } finally {
-    reader?.releaseLock();
+  const body = await readBoundedRequestBody(req, 1024 * 1024);
+  if (!body.ok) {
+    return NextResponse.json(
+      { error: body.status === 413 ? "Webhook body too large" : "Invalid webhook body" },
+      { status: body.status }
+    );
   }
-  const rawBody = Buffer.concat(chunks);
+  const rawBody = body.body;
   const signature = req.headers.get("stripe-signature");
 
   let event: Stripe.Event;
