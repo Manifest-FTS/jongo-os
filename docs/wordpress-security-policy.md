@@ -25,6 +25,15 @@ Shared hosting is a reason to inspect the fleet, not proof of cross-site spread.
 - Never load a compromised WordPress runtime to inspect it. Use host-volume reads
   and direct database queries; `wp --skip-plugins --skip-themes` still loads
   configuration and may load MU plugins/drop-ins.
+- Triage on the server. Print paths, sizes, hashes and matched token names, not
+  payload source; workstation antivirus will quarantine local scripts or output
+  that contain malware fragments, and payloads must not enter Git or tickets.
+- Quarantine means **move, never delete**: files go to a timestamped root-only
+  (`0700`) directory under `/root/wordpress-incidents/<incident>/` mirroring the
+  site path, with a `manifest.json` recording site, path, size, SHA-256 and
+  action (`quarantined`/`replaced`). Back up any file before replacing it with
+  an official copy. Pause or stop the affected container while moving files that
+  are being rewritten, then start fresh workers and check HTTP 200.
 - A failed, interrupted or partially unreadable scan is **INCOMPLETE**, never
   clean. A zero-indicator scan is not a malware-free certification.
 
@@ -77,11 +86,45 @@ It never executes PHP, follows symlinks, queries credentials or mutates site fil
 It reports known incident signatures, heavily obfuscated PHP control flow,
 executable uploads, symlinks and read errors.
 Exit codes: `0` no known indicators; `1` findings requiring review; `2` incomplete.
-Bind-mounted or stopped sites require a separate offline inventory/scan. The IOC
-scan covers PHP/config/script/icon files up to 16 MiB and other files whose first
-4 KiB contain PHP markers, including disguised media. It does not verify all media
-or expand archives. Strictly empty/standard harmless upload indexes are ignored;
-appended injections are not. Obfuscation findings require review, not deletion.
+Bind-mounted or stopped sites require a separate offline inventory/scan; unused
+`*_wordpress-files` volumes with no running container (orphans) are included by
+`--fleet`. The IOC scan covers PHP/config/script/icon files up to 16 MiB and other
+files whose first 4 KiB contain PHP markers, including disguised media. It does
+not verify all media or expand archives. Strictly empty/standard harmless upload
+indexes are ignored; appended injections are not. Obfuscation findings require
+review, not deletion.
+
+Malware families seen on this fleet and the rule that now reports each one
+(confirm before acting; see the incident record for hashes and paths):
+
+| Family | Rule |
+|---|---|
+| Hidden-admin injection prepended to theme/plugin files | `hidden-admin-backdoor` |
+| Cookie/XOR/`$_REQUEST` loaders, small cookie+`base64_decode`+`chr()` loaders | `cookie-code-loader`, `request-xor-loader`, `small-cookie-loader` |
+| Self-replicating "WDG" MU-plugin/plugin/theme block | `self-replicating-loader` |
+| Obfuscated `cache.php`/`index.php` droppers in `X/X/` duplicate-name dirs | `nested-dropper-dir` |
+| "Lock" `.htaccess` denying all PHP except attacker names (`...|suspected)$`), including the **site root** | `php-lock-htaccess` |
+| Tiny `eval` stubs with faked mtimes in core/theme dirs | `tiny-eval-stub` |
+| PHP inside `.gif`/`.png`/font files | `php-in-media-file` |
+| `<!--marker--><?php` `$_POST` decoders | `marker-post-decoder` |
+| Uploader/file-manager webshells, fake themes/plugins (random 8-letter slugs) | `confirmed-webshell-hash` |
+
+Signatures lag attackers. Each incident also needs the structural checks below,
+because every new family here was first found by a diff, not a signature.
+
+Who may act on a finding:
+
+| Situation | On-call acts immediately (reversible, logged) | Needs arunj@manifestfts.com |
+|---|---|---|
+| Hash-confirmed webshell, dropper, lock `.htaccess` or file absent from the official release | Quarantine with manifest; restore official copy | Review the manifest within one business day |
+| Injected block inside a legitimate file | Remove only the verified injected block, back up the original, `php -l` | Approve if the boundary is ambiguous |
+| Heuristic only (obfuscation, executable upload, eval in vendor code) | Nothing beyond recording it | Disposition (benign/quarantine) |
+| Spam posts/pages | Move confirmed cohort to `draft`, record IDs | Permanent deletion; ambiguous posts |
+| Unknown administrator | Lock out as described below | Deletion, owner contact |
+| Premium plugin with infected files | Quarantine infected files only | Vendor reinstall |
+| Blocking an endpoint/feature fleet-wide, credential rotation affecting owners | Emergency block if abuse is live | Approve keeping it; coordinate reissue |
+
+Automation stops at detection and alerting: the timers never modify sites.
 
 Run it hourly, immediately after deployments/imports and after each remediation.
 The timer's single service prevents overlapping scheduled runs. Review the fleet,
@@ -99,16 +142,39 @@ Additional required incident checks:
   unexpected root/core files, `.user.ini`, `.htaccess`, cron jobs, MU plugins,
   drop-ins, scheduled hooks, admin capabilities and application passwords.
 - Trusted vendor/package comparison for active **and inactive** themes/plugins.
+  Run the read-only
+  [package verifier](../scripts/host/wordpress-package-verify.py) against every
+  document root (`python3 wordpress-package-verify.py /var/lib/docker/volumes/*_wordpress-files/_data`);
+  it compares each wordpress.org plugin to its published per-file checksums and
+  lists modified files and extra executables. Extra whole subtrees (`vendor/`,
+  `api/`, `src/`, build assets) are usually version skew between the installed
+  copy and the checksum release; a lone extra PHP file, an `.htaccess` or a
+  modified entry file is suspect until compared to the official zip.
   Replace compromised packages from trusted releases after a staging/backup
   check; preserve legitimate customizations. Verify premium plugins against the
-  licensed vendor distribution, not an unofficial download.
+  licensed vendor distribution, not an unofficial download. List unexpected
+  theme directories too: fake themes (random slug, ~40-byte `style.css`, a
+  `screenshot.png` and a PHP shell) are a recurring persistence method.
+- Core-extras diff: compare every file outside `wp-content` against the official
+  release zip for the installed version and quarantine anything not in the zip
+  (other than `wp-config.php`/`wp-config-docker.php`). Core checksums only prove
+  that known files are unmodified; they never report added files, and most
+  droppers on this fleet were additions inside core directories.
+- Account audit through direct DB queries: every administrator/editor, their
+  registration dates and emails, `*_capabilities` rows, application passwords
+  and sessions. Unknown administrators are locked out (role removed with prior
+  capabilities saved in usermeta, password randomized, sessions and app
+  passwords revoked) and listed for the owner; do not delete them.
 - ClamAV/LMD with current definitions and explicit exit-code handling. Record
   engine/version, definition age, start/end time, scanned files and errors.
   Missing engines, definitions older than 48 hours, scan limits, timeouts or
-  unreadable files block closure. The daily host job scans raw files with
-  archive expansion disabled and symlink following off; archives require a
-  separately bounded offline expanded scan. Never quarantine an archive solely
-  for an engine limit warning.
+  unreadable files block closure. The daily host job
+  (`--antivirus --av-jobs 3 --av-site-timeout 10800`, 4-hour unit bound) runs
+  one bounded `clamscan` per site volume in parallel, including orphans, so one
+  large site cannot starve the others; a per-site timeout makes the run
+  INCOMPLETE. It scans raw files with archive expansion disabled and symlink
+  following off; archives require a separately bounded offline expanded scan.
+  Never quarantine an archive solely for an engine limit warning.
   The legacy authenticated sender bounds engine execution to 30 minutes,
   version lookup to 30 seconds and report delivery to 60 seconds; deadline
   failures are failures, not completed scans.
@@ -132,6 +198,7 @@ python3 -m unittest discover -s apps/web/scripts/security -p test_jongo_lmd_scan
 install -d -m 0755 /usr/local/lib/jongo
 install -m 0755 scripts/host/wordpress-security-scan.py /usr/local/lib/jongo/
 install -m 0755 scripts/host/wordpress-security-notify.py /usr/local/lib/jongo/
+install -m 0755 scripts/host/wordpress-package-verify.py /usr/local/lib/jongo/
 install -m 0644 scripts/host/jongo-wordpress-upload-security.conf /usr/local/lib/jongo/
 install -m 0644 scripts/host/jongo-wordpress-security-scan.service /etc/systemd/system/
 install -m 0644 scripts/host/jongo-wordpress-security-scan.timer /etc/systemd/system/
@@ -196,12 +263,15 @@ on the live API. The host jobs operate independently of that API.
   bind-mounted inodes remain valid; validate Apache configuration before reload.
   A writable upload `.htaccess` alone is insufficient.
   For this open incident, the
-  [temporary Fuscarino-only XML-RPC guard](../scripts/host/jongo-fuscarino-incident-containment.conf)
-  is also appended to that read-only shared configuration. It blocks primary,
-  www and fallback XML-RPC routes without changing other sites. Preserve this
-  separate block when updating the shared upload template. Removing it requires
-  reviewer approval after account/integration recovery; validate Apache config
-  and actual HTTP denial/normal site responses after either change.
+  [fleet XML-RPC deny rule](../scripts/host/jongo-wordpress-xmlrpc-block.conf)
+  is appended to that read-only shared configuration (it superseded the initial
+  Fuscarino-only guard). XML-RPC is **denied on every site by default**: it was
+  the observed brute-force/spam-publishing route and no fleet site uses Jetpack
+  or the mobile app. An exemption needs a named integration, reviewer approval,
+  a host-scoped `<If>` wrapper (see the template) and an entry in this policy.
+  Preserve the block when updating the shared upload template; validate Apache
+  config and probe `/xmlrpc.php` and `/index.php/xmlrpc.php` (expect 403) plus a
+  normal page (expect 200) after any change. No exemptions are currently approved.
 - Disable the theme/plugin editor (`DISALLOW_FILE_EDIT`); restrict direct file
   modification where the managed update workflow supports it. Remove unused
   file-manager plugins after approval and maintain trusted package inventory.

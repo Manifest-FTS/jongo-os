@@ -1,7 +1,7 @@
 # Fuscarino WordPress incident - 2026-12-11
 
-Status: **urgent containment and approved fleet remediation completed;
-incident remains open pending clearance gates**.
+Status: **containment, fleet remediation and residual sweep completed (latest
+scans clean); incident remains open pending owner actions and 24h/72h rechecks**.
 Review owner: **arunj@manifestfts.com**.
 Follow the [WordPress security policy](../wordpress-security-policy.md).
 
@@ -176,7 +176,7 @@ not captured and the exact publishing call/credential theft is not proven.
   administrator access reissue**; this is an intentional login-impacting change,
   not a global reset of legitimate accounts.
 - Appended a temporary Fuscarino-only XML-RPC block to the existing read-only
-  shared Apache configuration. Primary and fallback direct/index-path XML-RPC
+  shared Apache configuration (later replaced by the fleet-wide deny rule). Primary and fallback direct/index-path XML-RPC
   probes returned HTTP 403; all 16 Apache configurations passed validation.
   Other sites' XML-RPC behavior is not intentionally changed.
 - Ordinary homepage and legitimate page remained HTTP 200 with no observed
@@ -186,7 +186,73 @@ not captured and the exact publishing call/credential theft is not proven.
   legitimate backup/Jetpack/XML-RPC integrations. File IOC absence alone was
   demonstrably insufficient to detect this renewed content attack.
 
+## Residual malware sweep (diff-based)
+
+Signature scans returned zero findings while sites were still infected, so the
+fleet was re-examined structurally: core-extras diff against each installed
+release zip, nested duplicate-directory hunt, `.htaccess` audit, plugin checksum
+verification, theme inventory and direct DB account audit. Triage printed only
+paths, hashes and token names on the server.
+
+- **Fuscarino dropper quarantine:** dropper themes/plugins and the inactive
+  `internal-links` plugin. Cookie loaders `53ad5d3163.php`/`ab61963745.php`
+  (written **2026-03-14/15**) were hidden in a `themes/__MACOSX` junk tree, so
+  compromise predates the December spam; the whole tree was quarantined.
+  Entry point remains unproven; XML-RPC credential abuse is the strongest lead.
+- **Nested droppers and lock files:** 395 obfuscated `X/X/cache.php`/`index.php`
+  droppers (yewe3w 216, txgklf 103, edlah1 76) and ~10.7k planted lock
+  `.htaccess` files, plus **root** lock `.htaccess` files on edlah1, yewe3w,
+  txgklf and m7qt76 that whitelisted attacker filenames. Root files were replaced
+  with the standard WordPress rewrite block.
+- **WDG self-replicating family (txgklf / waterfallkeepersofnc.org):**
+  MU-plugin `wdg-9e7e3c8d.php`, active plugin `wdg-e7c46b04`, webshell plugin
+  `starter-checker-sys41` and a block injected into the active theme's
+  `functions.php`. The block and a stray `?>` (which printed on every page) were
+  removed; the file passes `php -l`.
+- **m7qt76 (aptennis.org):** eval stubs with faked mtimes, uploader shells,
+  `ALFA_DATA`, fake plugins `wpcdkqyn`/`wprcoicu`, fake themes
+  `wpinbkts`/`wpwqlinx`, shells in `twentynineteen/images` and Avada assets, a
+  planted `themes/index.php`, and malicious extras in Give/Event Tickets. Six
+  rogue administrators (IDs 21-26: `wphelp`, `Admin`, `WhoAdminKnows`,
+  `lumodebb`, `ulpufbae`, `wp_support_x7`) were locked out; prior capabilities
+  are saved in usermeta `jongo_incident_20261211_prior_caps`. At 18:10 UTC a
+  same-version core reinstall ran; all 4,127 core files match 7.2 checksums.
+- **n4g9pg (testing.stage):** core extras, `wp-includes/ad269a17/` and fake
+  theme `flavor_3573eeae`. **yewe3w/edlah1:** fake plugin `7VKX5Y`,
+  `themes/themes`. **w59vqz (teach.lgbt):** `file-manager-advanced/index.php`
+  was an uploader shell; restored from official 5.4.14.
+- Official copies restored for Akismet entry/view files and `.htaccess` files,
+  admin-menu-editor `.htaccess`; originals kept under `replaced/`.
+- DB: Fuscarino `active_plugins` no longer lists missing LayerSlider or
+  WP File Manager; a duplicate capability row for user 3 was removed. txgklf no
+  longer activates `wdg-e7c46b04`. No other rogue administrators fleet-wide;
+  existing application passwords belong to staff. Test sites yewe3w, edlah1 and
+  n4g9pg are administered by a gmail account "yun" (left unchanged; confirm).
+- Shared Apache now denies XML-RPC on **all sites** (see policy); the
+  Fuscarino-only guard was retired.
+- Quarantine manifests (root-only, SHA-256 per file):
+  `fleet-20261211/residual-20261211T175637Z/manifest.json` (10,997 entries,
+  12,123 files, `db-actions.jsonl`) and
+  `fleet-20261211/residual2-20261211T180659Z/manifest.json` (976 files).
+  Nothing was deleted except one empty attacker directory (`qqc47b42`).
+
 ## Latest verification and evidence
+
+- 2026-12-11 ~18:15 UTC: updated IOC scanner (new families above, 17 host
+  tests passing) deployed; fleet scan **0 findings, 217,426 files, 0 errors**.
+- Full parallel ClamAV raw-file run (definitions 28208): **NO_INDICATORS**,
+  375,091 files, 2,027 s, no errors, completed 18:11 UTC. Archives not expanded.
+- Core-extras diff: only `wp-config-docker.php` (benign template) remains, plus
+  w59vqz's `.tmb/` (empty elFinder thumbnails). Orphan volume `dohwcj` (WP 7.1)
+  has no release zip and was not diffed.
+- Plugin checksum verification: remaining differences are version skew
+  (ACF Updater, AI1WM `storage/index.php`, Akismet abilities, Forminator addons,
+  Redirection `api/`, Yoast `src/`, Events Calendar/Event Tickets Harbor).
+- Zero lock `.htaccess` files remain. All checked homepages and `wp-login.php`
+  return HTTP 200; waterfallkeepersofnc.org no longer emits `?>`; fuscarino.com
+  has one published post (ID 49) and no spam on the homepage.
+
+## Earlier verification (superseded)
 
 - Final official core recheck: **54,619 runtime core files**, all 16 containers,
   zero missing files and zero mismatches. Content packages and the 16 sample
@@ -208,14 +274,15 @@ not captured and the exact publishing call/credential theft is not proven.
 - Review drafts and permanently remove only approved spam; check removed URLs,
   caches, search index pollution and client-visible behavior.
 - Reissue author 1's administrator access securely, verify client integrations
-  and retain the XML-RPC restriction until approved recovery. Recheck published
+  and keep XML-RPC denied unless an exemption is approved. Recheck published
   and scheduled content as well as files throughout the recurrence window.
-- Trusted package verification/replacement, unused-plugin review (including
-  WP File Manager and the previously disabled LayerSlider), DB options/cron/
-  MU-plugin/drop-in review and recent publishing/access-log correlation.
-- Complete raw-file and offline archive-expanded AV scans with current
-  definitions, resolving all unreadable files/limits/timeouts. Current AV
-  attempts are incomplete. Determine the entry point; it has **not** been established.
+- Trusted vendor reinstall of premium plugins on txgklf (Elementor Pro, Toolset,
+  CRED, Smart Slider Pro, WP Defender, Smush Pro, etc.); only droppers/locks were
+  removed from them. Decide whether unused WP File Manager stays installed.
+- Owners: reissue access for Fuscarino author 1 and aptennis owners; confirm
+  whether aptennis `Admin` (2022) and test-site user "yun" are legitimate.
+- Offline archive-expanded AV scan; diff orphan `dohwcj` against WP 7.1.
+  Determine the entry point; it has **not** been established.
 - Coordinate administrator passwords/application passwords, salts, DB and
   exposed hosting/API/SSH credentials with their owners. Application-password
   records remain for coordinated review: two on `zibtt3q56f98xpzx5ly0gz16`,

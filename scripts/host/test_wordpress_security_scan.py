@@ -127,6 +127,44 @@ class ScanTests(unittest.TestCase):
             self.assertEqual([(item["path"], item["rule"]) for item in result["findings"]],
                              [("helper.php", "confirmed-webshell-hash")])
 
+    def test_residual_dropper_families_are_reported(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            nested = root / "wp-admin" / "css" / "colors" / "blue" / "blue"
+            nested.mkdir(parents=True)
+            (nested / "cache.php").write_bytes(b"<?php $d = base64_decode('eA=='); run($d);")
+            (nested / ".htaccess").write_bytes(
+                b"<FilesMatch '.(py|exe|php|PHP|Php|PHp|pHp|pHP|suspected)$'>\n"
+                b"Order allow,deny\nDeny from all\n</FilesMatch>")
+            (root / "functions.php").write_bytes(b"<?php\n/*WDG-CORE-START*/\n$k = 1;")
+            (root / "license.php").write_bytes(b"<?php @eval($_SERVER['HTTP_X']);")
+            (root / "xit-3x.gif").write_bytes(b"<?php echo 1;")
+            (root / "53ad5d3163.php").write_bytes(
+                b"<?php $c = $_COOKIE; $f = chr(98); $p = base64_decode($c['k']);")
+            (root / "singIe.php").write_bytes(
+                b"<!--Ab12Cd34-->\n<?php $k = $_POST['component'];")
+            found = {(item["path"], item["rule"]) for item in scanner.scan_tree(root)["findings"]}
+            self.assertTrue({
+                ("wp-admin/css/colors/blue/blue/cache.php", "nested-dropper-dir"),
+                ("wp-admin/css/colors/blue/blue/.htaccess", "php-lock-htaccess"),
+                ("functions.php", "self-replicating-loader"),
+                ("license.php", "tiny-eval-stub"),
+                ("xit-3x.gif", "php-in-media-file"),
+                ("singIe.php", "marker-post-decoder"),
+                ("53ad5d3163.php", "small-cookie-loader"),
+            } <= found, found)
+
+    def test_legitimate_nested_packages_and_readme_samples_do_not_trigger(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            package = root / "vendor" / "phpseclib" / "phpseclib"
+            package.mkdir(parents=True)
+            (package / "bootstrap.php").write_bytes(b"<?php if (extension_loaded('mbstring')) {}")
+            (root / "readme.txt").write_bytes(b"== Usage ==\n<?php the_widget(); ?>")
+            (root / ".htaccess").write_bytes(
+                b"<FilesMatch \"\\.(log|txt)$\">\nRequire all denied\n</FilesMatch>")
+            self.assertEqual(scanner.scan_tree(root)["findings"], [])
+
     def test_antivirus_limits_are_incomplete_not_clean_or_malware(self):
         version = "ClamAV 1.5.5/28208/" + datetime.datetime.now(
             datetime.timezone.utc).strftime("%a %b %d %H:%M:%S %Y")
@@ -137,8 +175,8 @@ class ScanTests(unittest.TestCase):
                 "Scanned files: 2\n"), stderr="")
         ]
         with patch.object(scanner.subprocess, "run", side_effect=outputs), \
-                patch.object(scanner, "wordpress_containers", return_value=["wordpress-site"]), \
-                patch.object(scanner, "wordpress_volume", return_value=("volume", Path("/volume"))):
+                patch.object(scanner, "fleet_targets",
+                             return_value=[("wordpress-site", "volume", Path("/volume"), None)]):
             report, code = scanner.antivirus_fleet()
         self.assertEqual(code, 2)
         self.assertEqual(report["status"], "INCOMPLETE")
@@ -161,8 +199,8 @@ class ScanTests(unittest.TestCase):
                 subprocess.CompletedProcess([], 0, stdout=version, stderr=""),
                 subprocess.TimeoutExpired(["clamscan"], 1800,
                                           output=b"/volume/shell.php: PHP.Webshell FOUND\n")]), \
-                patch.object(scanner, "wordpress_containers", return_value=["wordpress-site"]), \
-                patch.object(scanner, "wordpress_volume", return_value=("volume", Path("/volume"))):
+                patch.object(scanner, "fleet_targets",
+                             return_value=[("wordpress-site", "volume", Path("/volume"), None)]):
             report, code = scanner.antivirus_fleet()
         self.assertEqual(code, 2)
         self.assertEqual(report["status"], "INCOMPLETE")
@@ -170,6 +208,36 @@ class ScanTests(unittest.TestCase):
         self.assertIsNone(report["filesScanned"])
         self.assertEqual(report["sites"][0]["findings"],
                          [{"path": "shell.php", "signature": "PHP.Webshell"}])
+
+    def test_antivirus_scans_each_site_and_orphan_volume_independently(self):
+        version = "ClamAV 1.5.5/28208/" + datetime.datetime.now(
+            datetime.timezone.utc).strftime("%a %b %d %H:%M:%S %Y")
+
+        def run(command, **kwargs):
+            if command[1] == "--version":
+                return subprocess.CompletedProcess(command, 0, stdout=version, stderr="")
+            if command[-1] == "/slow":
+                raise subprocess.TimeoutExpired(command, kwargs["timeout"], output=b"")
+            if command[-1] == "/orphan":
+                return subprocess.CompletedProcess(command, 1, stderr="", stdout=(
+                    "/orphan/wp-content/x.php: Php.Trojan FOUND\nScanned files: 7\n"))
+            return subprocess.CompletedProcess(command, 0, stdout="Scanned files: 5\n", stderr="")
+
+        targets = [("wordpress-a", "a_wordpress-files", Path("/clean"), None),
+                   ("wordpress-b", "b_wordpress-files", Path("/slow"), None),
+                   (None, "c_wordpress-files", Path("/orphan"), None)]
+        with patch.object(scanner.subprocess, "run", side_effect=run), \
+                patch.object(scanner, "fleet_targets", return_value=targets):
+            report, code = scanner.antivirus_fleet(jobs=2, site_timeout=5)
+        clean, slow, orphan = report["sites"]
+        self.assertEqual((clean["filesScanned"], clean["errors"]), (5, []))
+        self.assertIsNone(slow["filesScanned"])
+        self.assertTrue(any("exceeded 5 seconds" in error for error in slow["errors"]))
+        self.assertTrue(orphan["orphanVolume"])
+        self.assertEqual(orphan["findings"],
+                         [{"path": "wp-content/x.php", "signature": "Php.Trojan"}])
+        self.assertIsNone(report["filesScanned"])
+        self.assertEqual((code, report["status"]), (2, "INCOMPLETE"))
 
 
 if __name__ == "__main__":
