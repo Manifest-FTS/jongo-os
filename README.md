@@ -75,6 +75,13 @@ Startup behavior:
 - `prisma db push` is not part of the normal Jongo OS development or production workflow.
 - See [docs/self-hosted-database-migrations.md](docs/self-hosted-database-migrations.md) for self-hosted upgrades, deployment expectations, and failure recovery.
 
+## WordPress Security Operations
+
+Follow the [WordPress security policy](docs/wordpress-security-policy.md) for
+spam containment, malware evidence, hourly fleet scanning and developer review.
+The host scanner is read-only; findings and incomplete scans require escalation,
+not automatic deletion or a clean-site declaration.
+
 ## Environment
 
 - `COOLIFY_API_BASE_URL`
