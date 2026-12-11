@@ -257,7 +257,10 @@ paths, hashes and token names on the server.
   errors**. Host scan/notifier tests: 22 passed.
 - Branded incident summary (what was done + next steps for Arun) sent through
   Jongo to both platform admins: 2 in-app notifications created, 2 branded
-  emails accepted by SMTP2GO.
+  emails accepted by SMTP2GO. The delivered text (read back from Jongo's
+  notification records) is kept in
+  [fuscarino-2026-12-11-admin-summary.json](fuscarino-2026-12-11-admin-summary.json).
+  Correction: it says IOC scans run daily; they run hourly (ClamAV is daily).
 - Plugin checksum verification: remaining differences are version skew
   (ACF Updater, AI1WM `storage/index.php`, Akismet abilities, Forminator addons,
   Redirection `api/`, Yoast `src/`, Events Calendar/Event Tickets Harbor).

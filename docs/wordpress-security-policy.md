@@ -237,8 +237,9 @@ syslog message and the alert unit. JSON reports are root-only and rotated daily.
 
 The alert unit runs the
 [notification helper](../scripts/host/wordpress-security-notify.py), which
-summarises the latest IOC and ClamAV reports as **metadata only**: status, counts,
-rule names and site IDs, never paths' contents, payloads or credentials. It runs
+summarises the latest IOC and ClamAV reports as **metadata only** (status, counts,
+rule names, site IDs and standard triage next steps; never file contents,
+payloads or credentials). It runs
 `node` inside the Jongo production container and posts to
 [`POST /api/internal/security/admin-alert`](../apps/web/src/app/api/internal/security/admin-alert/route.ts)
 on `127.0.0.1` with the container's existing machine token
@@ -259,7 +260,11 @@ Jongo rich text, optional `tone`, `badgeLabel`, `rows`, `callout`,
 `actionLinkLabel`, `actionLinkUrl` (https only)) and send it with
 `wordpress-security-notify.py --service-uuid "$JONGO_SERVICE_UUID" --payload-file summary.json`.
 Use `--dry-run` to print the payload first. Every incident must end with such a
-summary listing what was done and the next steps for the reviewer.
+summary covering what was done, current status and numbered next steps for the
+reviewer. Unlike scheduled scan alerts it is narrative, but the same exclusions
+apply: no file contents, payloads, credentials or customer content. Commit the
+sent payload next to the incident record (example:
+[Fuscarino summary](incidents/fuscarino-2026-12-11-admin-summary.json)).
 
 **Provider acceptance is not mailbox receipt.** Confirm the in-app notification
 appears for the reviewer. Until receipt is verified, the on-call must inspect the

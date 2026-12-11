@@ -11,8 +11,12 @@ If that route is unavailable (not deployed yet, app down), the same container
 sends a plain-text fallback email to the platform admins resolved from the
 Jongo database, so a scan failure is never silent.
 
-Only metadata leaves the host: statuses, counts, rule names and site IDs.
-Never file contents, payloads, credentials or customer content.
+Two alert types:
+- Scheduled scan alerts (default): statuses, counts, rule names, site IDs and
+  standard triage next steps.
+- Incident summaries (--payload-file): an operator-written account of what was
+  done, current status and next steps for the reviewer.
+Neither may contain file contents, payloads, credentials or customer content.
 
 Usage:
   wordpress-security-notify.py --service-uuid UUID            # latest scan results
