@@ -1,0 +1,17 @@
+[Unit]
+Description=Read-only host/container process IOC scan (alerts Jongo platform admins)
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/jongo-wordpress-security.env
+ExecStart=/usr/bin/python3 /usr/local/lib/jongo/container-process-ioc-scan.py --alert
+SuccessExitStatus=3
+User=root
+UMask=0077
+Nice=15
+TimeoutStartSec=10min
+StandardOutput=append:/var/log/jongo-process-ioc-scan.jsonl
+StandardError=journal
+NoNewPrivileges=yes

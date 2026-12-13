@@ -226,6 +226,13 @@ systemctl start --no-block jongo-wordpress-antivirus-scan.service
 systemctl start jongo-wordpress-security-alert.service
 systemctl list-timers 'jongo-wordpress-*' --no-pager
 journalctl -u jongo-wordpress-security-scan.service -u jongo-wordpress-security-alert.service --no-pager -n 30
+# Running-process IOC scan for every container (WordPress, Next.js, anything else).
+python3 -m unittest discover -s scripts/host -p test_container_process_ioc_scan.py -v
+install -m 0700 scripts/host/container-process-ioc-scan.py /usr/local/lib/jongo/
+install -m 0644 scripts/host/jongo-process-ioc-scan.service scripts/host/jongo-process-ioc-scan.timer /etc/systemd/system/
+python3 /usr/local/lib/jongo/container-process-ioc-scan.py   # expect "status": "ok" before enabling alerts
+systemctl daemon-reload
+systemctl enable --now jongo-process-ioc-scan.timer
 ```
 
 Normalize Windows CRLF to LF when transferring scripts to Linux. Do not truncate
@@ -277,6 +284,66 @@ reject incomplete scans, absent HMAC secrets, malformed reports, expired/future
 timestamps and oversized streamed bodies; failed scans escalate even without
 findings. These application changes require review and deployment before relying
 on the live API. The host jobs operate independently of that API.
+
+## Container compromise (any app runtime)
+
+WordPress is not the only entry point. On 2026-12-13 a Next.js app
+(millenionfitness.com) was running a cryptominer after remote code execution
+through the React Server Components flaw (CVE-2025-55182). See the
+[incident record](incidents/millenion-2026-12-13.md).
+
+**Detection.** The
+[process IOC scanner](../scripts/host/container-process-ioc-scan.py) runs every
+15 minutes (`jongo-process-ioc-scan.timer`) and checks every process on the host
+against these rules, mapping each one to its container:
+
+| Rule | Meaning |
+|---|---|
+| `memfd_exe` | Running from an in-memory file (`/memfd:`), a fileless dropper |
+| `tmp_exe` | Binary running from `/tmp`, `/var/tmp`, `/dev/shm` or `/run/shm` |
+| `hidden_system_dir` | Binary in a hidden directory under a system path (for example `/var/lib/.kworkerd`) |
+| `kthread_masquerade` | Userland process named like a kernel thread (`[kworker/...]`) |
+| `miner_name` | Known miner or dropper names (xmrig, kinsing, kdevtmpfsi, `stratum+` pools and similar) |
+| `tor_in_container` | tor running inside an app container |
+
+Findings go to the JSONL log `/var/log/jongo-process-ioc-scan.jsonl` (exit 3).
+They alert platform admins once per container and rule set through the same
+Jongo admin-alert route. Also watch for sustained CPU near 100% in one app
+container (`docker stats --no-stream`); that is how this incident was found.
+
+**Response.**
+
+1. **Preserve evidence** under `/root/security-incidents/<site>-<date>/`, before
+   killing anything:
+   - copy `/proc/<pid>/exe` for each malicious pid and hash it;
+   - save `cmdline`;
+   - record network peers with `nsenter -t <pid> -n ss -tnp`;
+   - capture `docker diff` and a tarball of the dropped files.
+
+   Keep malware samples on the server; workstation antivirus quarantines them.
+2. **Contain:**
+   - kill the watchdog or persistence process first, then the payloads;
+   - remove the dropped files, cron/systemd/profile hooks and sudoers entries;
+   - block the C2 and pool IPs in `iptables -I DOCKER-USER -d <ip> -j DROP`.
+3. **Check the host:**
+   - confirm the container was not privileged and had no Docker socket or host
+     bind mounts (`docker inspect`);
+   - scan host processes and persistence.
+
+   Escalate if the host is affected.
+4. **Find the entry point.** Check the framework version against advisories.
+   Next.js 15.x/16.x before the React2Shell fixes (15.0.5, 15.1.9, 15.2.6,
+   15.3.6, 15.4.8, 15.5.7, 16.0.7) is remotely exploitable. Use the newest patch
+   of the same minor, which also includes the follow-up DoS and source-exposure
+   fixes.
+5. **Patch and redeploy** from git through Coolify, so the container filesystem
+   is rebuilt. Then rerun the process scan and confirm the container is clean.
+6. **Rotate every secret** in that container's environment, including Stripe,
+   SMTP and email-marketing API keys. Treat them as exposed.
+7. **Sweep the fleet.** Run the process scan on both hosts and check every app
+   with the same framework for the vulnerable version.
+8. **Send the incident summary** through the admin-alert flow (see above) and
+   commit the incident record.
 
 ## Preventing recurrence and closure
 
