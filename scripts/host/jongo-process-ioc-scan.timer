@@ -1,0 +1,12 @@
+[Unit]
+Description=Process IOC scan every 15 minutes
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=15min
+RandomizedDelaySec=60
+Persistent=true
+Unit=jongo-process-ioc-scan.service
+
+[Install]
+WantedBy=timers.target
