@@ -9,3 +9,5 @@ coverage/
 *.log
 *.tsbuildinfo
 docs/superpowers/
+__pycache__/
+*.pyc
