@@ -273,6 +273,34 @@ apply: no file contents, payloads, credentials or customer content. Commit the
 sent payload next to the incident record (example:
 [Fuscarino summary](incidents/fuscarino-2026-12-11-admin-summary.json)).
 
+### Follow-up tasks in Bonsai
+
+Every numbered next step in the summary also becomes a task in the Bonsai
+[Manifest FTS DevOps](https://app.hellobonsai.com/projects/97e959f5e814563)
+project (id `1568051`), so it is tracked to completion rather than left in an
+email.
+
+- **Assignment:** secret, API key and credential rotation goes to Kevin
+  (`devkev@manifestfts.com`); everything else goes to Arun (`arun`).
+- **Format:** write the tasks as JSON (`project_id`, `tasks[]` with `title`,
+  `assignee`, `priority`, `due_date`, HTML `description`). `assignee` is an
+  exact email or a name/email fragment that matches exactly one active Bonsai
+  member. Member ids are visible only through the API, which the script queries.
+- **Running it:** the API key lives in the Coolify env var `BONSAI_API_KEY` of
+  app 60. Read it from that running container so it is never written to disk:
+
+  ```bash
+  BONSAI_API_KEY=$(docker exec <app-60-container> printenv BONSAI_API_KEY) \
+    python3 /usr/local/lib/jongo/bonsai-create-tasks.py --tasks-file tasks.json --dry-run
+  ```
+
+  Drop `--dry-run` to create the tasks. Titles that already exist in the
+  project are skipped, so re-running is safe. Use the public API base
+  `https://app.hellobonsai.com/public-api/v1`; that app's `BONSAI_API_BASE`
+  points at the legacy `/api/v1`, which does not serve these endpoints.
+- **Record:** commit the task file next to the incident record (example:
+  [2026-12-13 tasks](incidents/2026-12-13-bonsai-tasks.json)).
+
 **Provider acceptance is not mailbox receipt.** Confirm the in-app notification
 appears for the reviewer. Until receipt is verified, the on-call must inspect the
 report at least daily and after every run with nonzero status. Escalate confirmed

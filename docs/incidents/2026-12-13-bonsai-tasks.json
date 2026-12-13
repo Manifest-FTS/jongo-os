@@ -1,0 +1,68 @@
+{
+  "project_id": 1568051,
+  "tasks": [
+    {
+      "title": "Rotate Millenion secrets exposed in compromised container",
+      "assignee": "devkev@manifestfts.com",
+      "priority": "urgent",
+      "due_date": "2026-12-14",
+      "description": "<p>The millenionfitness.com container ran attacker code (Next.js React2Shell RCE, CVE-2025-55182). Treat every secret in its environment as exposed.</p><ul><li>Rotate the Stripe secret key; check Stripe for unknown API keys and webhook endpoints.</li><li>Rotate the SMTP2GO and EmailOctopus API keys.</li><li>Update the values in Coolify and redeploy.</li></ul><p>Record: jongo-os <code>docs/incidents/millenion-2026-12-13.md</code></p>"
+    },
+    {
+      "title": "Reset credentials for fuscarino.com author and aptennis.org owner accounts",
+      "assignee": "devkev@manifestfts.com",
+      "priority": "high",
+      "due_date": "2026-12-15",
+      "description": "<p>From the 2026-12-11 WordPress malware incident. Reissue passwords for the fuscarino.com author account and the aptennis.org owner accounts, and end all their existing sessions.</p><p>Record: jongo-os <code>docs/incidents/fuscarino-2026-12-11.md</code></p>"
+    },
+    {
+      "title": "Review, merge and deploy jongo-os PR #293 (security scanners, admin alerts, perf runbooks)",
+      "assignee": "arun",
+      "priority": "high",
+      "due_date": "2026-12-15",
+      "description": "<p>PR: <a href=\"https://github.com/Manifest-FTS/jongo-os/pull/293\">Manifest-FTS/jongo-os#293</a>. Until it is deployed, scanner alerts arrive as plain-text fallback emails instead of the branded Jongo admin alert.</p>"
+    },
+    {
+      "title": "Reinstall waterfallkeepersofnc.org premium plugins (incl. WP Rocket) from vendor downloads",
+      "assignee": "arun",
+      "priority": "high",
+      "due_date": "2026-12-18",
+      "description": "<p>Premium plugins on the compromised site cannot be verified against wordpress.org checksums. Replace them with fresh vendor downloads.</p><p>WP Rocket was re-enabled from the existing copy on 2026-12-13 after an integrity check. Also find out why it was disabled on 2026-09-05.</p>"
+    },
+    {
+      "title": "Confirm or remove aptennis.org \"Admin\" and test-site \"yun\" accounts",
+      "assignee": "arun",
+      "priority": "medium",
+      "due_date": "2026-12-18",
+      "description": "<p>The aptennis.org \"Admin\" account (created 2022) and the test site's \"yun\" account were left in place during cleanup. Confirm they are legitimate; delete them if not.</p>"
+    },
+    {
+      "title": "Run WordPress malware rechecks and archive-expanded ClamAV scan",
+      "assignee": "arun",
+      "priority": "medium",
+      "due_date": "2026-12-16",
+      "description": "<p>Run the 24-hour and 72-hour rechecks and one archive-expanded antivirus scan, following jongo-os <code>docs/wordpress-security-policy.md</code>. Record the results in the incident file.</p>"
+    },
+    {
+      "title": "waterfallkeepersofnc.org: cut render-blocking CSS/JS for mobile",
+      "assignee": "arun",
+      "priority": "medium",
+      "due_date": "2026-12-20",
+      "description": "<p>Mobile Lighthouse is 0.71 (LCP 4.4 s) after the page cache. The main remaining cost is The Events Calendar loading DataTables CSS/JS on every page, plus unused CSS/JS.</p><ul><li>Load Events Calendar assets only on event pages.</li><li>QA WP Rocket Remove Unused CSS and Delay JS on staging first.</li><li>Log before/after in jongo-os <code>docs/performance-benchmarks.md</code>.</li></ul>"
+    },
+    {
+      "title": "Add page cache to gardenstateequality.org and aptennis.org; fix gimmeepower.com WP Rocket",
+      "assignee": "arun",
+      "priority": "medium",
+      "due_date": "2026-12-20",
+      "description": "<p>Slowest remaining public TTFB: gardenstateequality.org (479 ms) and aptennis.org (260 ms), both with no page cache. gimmeepower.com has WP Rocket installed, but its homepage is not served from cache.</p><p>Follow jongo-os <code>docs/wordpress-performance.md</code>. Test per-URL and logged-in behaviour before and after.</p>"
+    },
+    {
+      "title": "Millenion: enable Dependabot/Renovate and move homepage to ISR with Sanity webhook",
+      "assignee": "arun",
+      "priority": "medium",
+      "due_date": "2026-12-22",
+      "description": "<p>The compromise came from an unpatched Next.js. Enable automated dependency updates on the millenion repo.</p><p>Replace the <code>force-dynamic</code> homepage with ISR plus a Sanity webhook that calls <code>revalidatePath</code>, so pages are served from cache.</p>"
+    }
+  ]
+}
