@@ -280,8 +280,10 @@ Every numbered next step in the summary also becomes a task in the Bonsai
 project (id `1568051`), so it is tracked to completion rather than left in an
 email.
 
-- **Assignment:** secret, API key and credential rotation goes to Kevin
-  (`devkev@manifestfts.com`); everything else goes to Arun (`arun`).
+- **Assignment:** rotating secrets (API keys, tokens, salts, DB and hosting
+  credentials) goes to Kevin (`devkev@manifestfts.com`). Everything else goes
+  to Arun (`arun`), including WordPress user password resets and session
+  revocation.
 - **Format:** write the tasks as JSON (`project_id`, `tasks[]` with `title`,
   `assignee`, `priority`, `due_date`, HTML `description`). `assignee` is an
   exact email or a name/email fragment that matches exactly one active Bonsai

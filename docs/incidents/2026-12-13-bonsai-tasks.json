@@ -10,7 +10,7 @@
     },
     {
       "title": "Reset credentials for fuscarino.com author and aptennis.org owner accounts",
-      "assignee": "devkev@manifestfts.com",
+      "assignee": "arun",
       "priority": "high",
       "due_date": "2026-12-15",
       "description": "<p>From the 2026-12-11 WordPress malware incident. Reissue passwords for the fuscarino.com author account and the aptennis.org owner accounts, and end all their existing sessions.</p><p>Record: jongo-os <code>docs/incidents/fuscarino-2026-12-11.md</code></p>"
