@@ -1,0 +1,19 @@
+[Unit]
+Description=Read-only WordPress fleet IOC scan (reviewed by Jongo platform admins)
+After=docker.service
+Requires=docker.service
+OnFailure=jongo-wordpress-security-alert.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /usr/local/lib/jongo/wordpress-security-scan.py --fleet
+User=root
+UMask=0077
+Nice=15
+IOSchedulingClass=idle
+TimeoutStartSec=30min
+StandardOutput=append:/var/log/jongo-wordpress-security-scan.jsonl
+StandardError=journal
+ReadOnlyPaths=/var/lib/docker/volumes
+NoNewPrivileges=yes
+PrivateTmp=yes

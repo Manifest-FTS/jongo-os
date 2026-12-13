@@ -137,6 +137,12 @@ export async function middleware(req: NextRequest) {
     return NextResponse.next();
   }
 
+  // Host security tooling (scripts/host/wordpress-security-notify.py) alerts
+  // platform admins through Jongo. The route re-checks the token and origin.
+  if (pathname === "/api/internal/security/admin-alert" && hasOpsToken) {
+    return NextResponse.next();
+  }
+
   // The webhook authenticates itself — HMAC over the raw body, or a shared token —
   // and fails closed when no secret is configured. It therefore has to reach its
   // own handler unauthenticated at this layer; gating it on a session would make

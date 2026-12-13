@@ -1,0 +1,11 @@
+[Unit]
+Description=Hourly WordPress fleet IOC triage
+
+[Timer]
+OnCalendar=hourly
+RandomizedDelaySec=5min
+Persistent=true
+Unit=jongo-wordpress-security-scan.service
+
+[Install]
+WantedBy=timers.target
