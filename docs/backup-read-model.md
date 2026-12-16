@@ -14,6 +14,35 @@ If scheduled runs stop across sites, check the production worker log for
 blank: the job must call the local app, not its public domain. After a config
 change, redeploy and verify a completed `scheduled` record, not only a job start.
 
+### Independent production backup monitoring
+
+Install the watchdog on the client-app host, independently of the Jongo worker:
+
+```sh
+install -m 0644 scripts/host/jongo-backup-watchdog.py /usr/local/lib/jongo/
+install -m 0644 scripts/host/jongo-backup-watchdog.{service,timer} /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now jongo-backup-watchdog.timer
+systemctl start jongo-backup-watchdog.service
+journalctl -u jongo-backup-watchdog.service -n 20
+```
+
+It uses the installed Jongo admin notifier and production service UUID from
+`/etc/jongo-wordpress-security.env`. Every 15 minutes it checks pg-boss for a
+completed backup-reconcile job in the last 90 minutes and checks each enrolled
+resource's latest successful scheduled snapshot. It warns at the configured
+backup interval plus two hours, escalates at plus 24 and 48 hours, and reports
+eligibility still unknown after the resource's first day. It sends transitions
+and daily reminders, not an email every check. A cleared alert means the
+condition is no longer flagged; confirm snapshot completion before closing a
+ticket. Manual snapshots and Coolify database dumps do not reset the clock.
+
+The host check still needs the Jongo container/database and a working mail
+route. Monitor failed watchdog units and configure Uptime Kuma's independent
+push monitor (`JONGO_BACKUP_KUMA_PUSH_URL`) for total host or service failure.
+Check the full-site offsite snapshot and the separate Coolify SQL dump paths
+independently. A successful catalogue entry does not replace a restore rehearsal.
+
 Promotion may use a recent manual backup. Check the selected production app,
 its staging opt-in and its exact or recorded staging target before presenting
 Go Live. A shared project environment does not establish that a staging copy

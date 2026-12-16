@@ -1,0 +1,11 @@
+[Unit]
+Description=Check Jongo scheduled backup health independently of the scheduler
+After=docker.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/jongo-wordpress-security.env
+StateDirectory=jongo-backup-watchdog
+StateDirectoryMode=0700
+TimeoutStartSec=4min
+ExecStart=/usr/bin/python3 /usr/local/lib/jongo/jongo-backup-watchdog.py
