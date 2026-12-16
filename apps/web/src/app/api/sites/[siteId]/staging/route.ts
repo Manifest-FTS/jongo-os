@@ -811,7 +811,7 @@ export async function GET(_req: Request, { params }: Params) {
           ...buildSiteIdentityWhere(resolvedSiteId)
         }
       : {
-          ...buildSiteIdentityWhere(resolvedSiteId),
+          AND: [buildSiteIdentityWhere(resolvedSiteId)],
           OR: [
             {
               organization: {
@@ -1248,7 +1248,7 @@ async function runStagingToggle(req: Request, { params }: Params) {
         }
       : {
           where: {
-            ...buildSiteIdentityWhere(siteId),
+            AND: [buildSiteIdentityWhere(siteId)],
             OR: [
               {
                 organization: {
@@ -1288,7 +1288,7 @@ async function runStagingToggle(req: Request, { params }: Params) {
               }
             : {
                 where: {
-                  ...buildSiteIdentityWhere(importResult.resolvedIdentity),
+                  AND: [buildSiteIdentityWhere(importResult.resolvedIdentity)],
                   OR: [
                     {
                       organization: {

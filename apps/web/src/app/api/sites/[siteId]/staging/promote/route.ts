@@ -300,6 +300,7 @@ export async function POST(req: Request, { params }: Params) {
   const actorId = session?.user?.id;
 
   const { siteId } = await params;
+  let authorizedSiteId: string | undefined;
 
   // Promote REPLACES production with the staging copy. This route once checked
   // only that someone was signed in, so anyone could overwrite any live site.
@@ -323,6 +324,7 @@ export async function POST(req: Request, { params }: Params) {
         { status: 403 }
       );
     }
+    authorizedSiteId = workspace.id;
   }
 
   let body: PromoteBody;
@@ -345,24 +347,11 @@ export async function POST(req: Request, { params }: Params) {
 
   const { db } = await import("@/lib/db");
   const site = await db.site.findFirst(
-    authorizedByToken
+    authorizedSiteId
       ? {
           where: {
-            ...buildSiteIdentityWhere(siteId)
-          },
-          include: {
-            organization: {
-              select: {
-                id: true,
-                ownerId: true,
-                collaborators: { select: { role: true }, take: 1 }
-              }
-            }
-          }
-        }
-      : {
-          where: {
-            ...buildSiteIdentityWhere(siteId),
+            id: authorizedSiteId,
+            deletedAt: null,
             OR: [
               {
                 organization: {
@@ -382,6 +371,18 @@ export async function POST(req: Request, { params }: Params) {
                 id: true,
                 ownerId: true,
                 collaborators: { where: { userId: session!.user!.id }, select: { role: true } }
+              }
+            }
+          }
+        }
+      : {
+          where: buildSiteIdentityWhere(siteId),
+          include: {
+            organization: {
+              select: {
+                id: true,
+                ownerId: true,
+                collaborators: { select: { role: true }, take: 1 }
               }
             }
           }
@@ -476,7 +477,7 @@ export async function POST(req: Request, { params }: Params) {
       }
     : undefined;
 
-  const deployments = await listSiteDeployments(siteId, viewer);
+  const deployments = await listSiteDeployments(site.id, viewer);
   const inProgressProduction = deployments.find(
     (item) => item.environment === "production" && item.status === "in_progress"
   );
@@ -786,7 +787,7 @@ export async function POST(req: Request, { params }: Params) {
   try {
     if (!codeOnly) await runPromoteContentSync({
       req,
-      siteId,
+      siteId: site.id,
       productionServiceUuid: appUuid,
       stagingServiceUuid: stagingCapability.applicationUuid,
       stagingUrl,
