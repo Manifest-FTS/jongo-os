@@ -18,7 +18,9 @@ Promotion may use a recent manual backup. Check the selected production app,
 its staging opt-in and its exact or recorded staging target before presenting
 Go Live. A shared project environment does not establish that a staging copy
 belongs to this app. Confirm the staging URL and check for newer production
-changes before publishing.
+changes before publishing. If a promotion error names a sibling site, compare
+the requested site with the site recorded in the staging audit log before
+retrying. The promotion handler must operate on the same site it authorized.
 
 ## What Jongo Should Answer
 
