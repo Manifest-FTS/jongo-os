@@ -29,7 +29,7 @@ import { safeEqual } from "@/lib/safe-equal";
 import { readOnlyDenial } from "@/lib/read-only-guard";
 
 /**
- * One matching rule for the whole staging lifecycle.
+ * Relaxed discovery is for provisioning only, not promotion readiness.
  *
  * provisionCoolifyStagingFromProduction() CREATES the staging resource under
  * relaxed matching, but the route used to re-probe with strict matching. The
@@ -39,8 +39,6 @@ import { readOnlyDenial } from "@/lib/read-only-guard";
  * empty and BOTH the domain application and the deploy were skipped. Staging
  * came up undeployed on a generated host, every time.
  *
- * Create, detect, deploy and destroy now share this constant so they cannot
- * drift apart again.
  */
 const STAGING_MATCH = { relaxedTargetMatch: true } as const;
 
@@ -909,13 +907,20 @@ export async function GET(_req: Request, { params }: Params) {
 
   const [stagingCapability, backupInventory] = appUuid
     ? await Promise.all([
-        getCoolifyAppStagingCapability(appUuid, projectId, STAGING_MATCH),
+        getCoolifyAppStagingCapability(appUuid, projectId, { relaxedTargetMatch: false }),
         getCoolifyAppBackupInventory(appUuid)
       ])
     : [null, null];
 
   const stagingConfigured = Boolean(site.stagingEnabled && stagingCapability?.detected && stagingCapability?.applicationUuid);
-  const backupReadiness = getBackupReadiness(backupInventory, appUuid || undefined);
+  const lastBackup = await db.siteBackup.findFirst({
+    where: { siteId: site.id, status: "success" },
+    orderBy: { completedAt: "desc" },
+    select: { completedAt: true }
+  });
+  const backupReadiness = getBackupReadiness(backupInventory, appUuid || undefined, {
+    lastSuccessAt: lastBackup?.completedAt ?? null
+  });
   const productionToStaging = getPathPreflight("production-to-staging", backupReadiness, stagingConfigured);
   const stagingToProduction = getPathPreflight("staging-to-production", backupReadiness, stagingConfigured);
   const coolifyTelemetryUnavailable = Boolean(

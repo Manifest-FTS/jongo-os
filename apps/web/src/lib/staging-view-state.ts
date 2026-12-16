@@ -37,6 +37,16 @@ export function resolveStagingViewState(input: {
   /** Last known good answer, when one exists. */
   lastKnownConfigured?: boolean | null;
 }): StagingViewState {
+  if (!input.stagingEnabled) {
+    return {
+      configured: false,
+      unknown: false,
+      title: "Staging is off",
+      detail: "Staging is not enabled for this app. If you edited an existing staging site, check that you selected the right app.",
+      hideControls: true
+    };
+  }
+
   if (input.environmentReady && input.targetAttached) {
     return {
       configured: true,
@@ -74,22 +84,11 @@ export function resolveStagingViewState(input: {
     };
   }
 
-  if (!input.stagingEnabled) {
-    return {
-      configured: false,
-      unknown: false,
-      title: "Staging Environment",
-      detail: "Staging is not enabled for this app. Enable it in Settings to create a staging copy.",
-      hideControls: true
-    };
-  }
-
   return {
     configured: false,
     unknown: false,
     title: "Staging Not Configured",
-    detail:
-      "Staging is on but no staging copy was found for this app yet. Jongo is setting one up; if it doesn't appear in a few minutes, use Try again.",
+    detail: "Staging is on, but no matching copy was found for this app. Refresh and contact support if the copy is still missing.",
     hideControls: true
   };
 }

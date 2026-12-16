@@ -1,6 +1,28 @@
 import { describe, expect, it, vi } from "vitest";
 // @ts-expect-error plain .mjs module without types
 import { flag, intervalMinutesToCron, jobDefinitions, pgConnectionString } from "../../../../scripts/worker-jobs.mjs";
+// @ts-expect-error plain .mjs module without types
+import { resolveReconcileUrl } from "../../../../scripts/backup-reconcile-scheduler.mjs";
+
+describe("backup reconcile endpoint", () => {
+  const remote = "https://example.org/api/ops/backup-reconcile";
+  it("keeps embedded jobs local despite a legacy public override", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      expect(resolveReconcileUrl({ BACKUP_RECONCILE_URL: remote, PORT: "3100" }))
+        .toBe("http://127.0.0.1:3100/api/ops/backup-reconcile");
+      expect(warn).toHaveBeenCalledOnce();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("respects external workers and explicit local endpoints", () => {
+    expect(resolveReconcileUrl({ JONGO_WORKER_MODE: "external", BACKUP_RECONCILE_URL: remote })).toBe(remote);
+    const local = "http://localhost:4000/api/ops/backup-reconcile";
+    expect(resolveReconcileUrl({ BACKUP_RECONCILE_URL: local })).toBe(local);
+  });
+});
 
 const byName = (env: Record<string, string>) =>
   Object.fromEntries(jobDefinitions(env).map((job: any) => [job.name, job]));
