@@ -287,7 +287,7 @@ export default async function StagingPage({ params, searchParams }: Params) {
 
   const [stagingCapability, backupInventory] = appUuid
     ? await Promise.all([
-      getCoolifyAppStagingCapability(appUuid, projectId ?? undefined, /* Relaxed: must match the API route, or the UI hides staging the platform did provision. */ { relaxedTargetMatch: true }),
+      getCoolifyAppStagingCapability(appUuid, projectId ?? undefined, { relaxedTargetMatch: false }),
       getCoolifyAppBackupInventory(appUuid)
     ])
     : [null, null];
@@ -309,7 +309,7 @@ export default async function StagingPage({ params, searchParams }: Params) {
     environmentReady: stagingEnvironmentReady,
     targetAttached: stagingTargetAttached,
     stagingEnabled: Boolean(stagingEnabled),
-    probeFailed: !stagingCapability || isRateLimited()
+    probeFailed: !stagingCapability || stagingCapability.note === "fetch_error" || isRateLimited()
   });
   const stagingConfigured = stagingView.configured;
   // Jongo's own backup history: the restic snapshots that are the actual
@@ -456,7 +456,7 @@ export default async function StagingPage({ params, searchParams }: Params) {
         <article className="card">
           <h3 className="card-title">Go Live!</h3>
           <p className="card-muted" style={{ marginBottom: "0.75rem" }}>
-            Move staging changes to production (live site).
+            Move staging changes to production for <strong>{workspace.name || workspace.slug}</strong>.
           </p>
           <PromoteToProductionCard
             siteId={siteId}
@@ -500,17 +500,15 @@ export default async function StagingPage({ params, searchParams }: Params) {
       <article className="card">
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "1rem" }}>
           <div>
-            <h2 style={{ margin: 0, fontSize: "1.1rem", fontWeight: 600 }}>Staging Environment</h2>
+            <h2 style={{ margin: 0, fontSize: "1.1rem", fontWeight: 600 }}>{stagingView.title}: {workspace.name || workspace.slug}</h2>
             <p style={{ margin: "0.25rem 0 0", fontSize: "0.85rem", color: "var(--muted)" }}>
               {stagingConfigured
                 ? (stagingTargetRunning
                   ? "Staging is active. Validate changes here before promoting to production."
                   : "Staging target is attached and starting up. Refresh in a moment.")
-                : stagingEnvironmentReady
-                  ? "Staging environment exists, but no staging target is attached yet."
-                  : "Staging is not configured for this site."}
+                : stagingView.detail}
             </p>
-            <div style={{ display: "flex", alignItems: "center", gap: "0.55rem", marginTop: "0.55rem", flexWrap: "wrap" }}>
+            {stagingEnabled && !stagingView.unknown && <div style={{ display: "flex", alignItems: "center", gap: "0.55rem", marginTop: "0.55rem", flexWrap: "wrap" }}>
               <span className={`status-chip ${stagingEnvironmentReady ? "healthy" : "unknown"}`}>
                 {stagingEnvironmentReady ? "Environment created" : "Environment missing"}
               </span>
@@ -522,10 +520,10 @@ export default async function StagingPage({ params, searchParams }: Params) {
                   {stagingTargetRunning ? "Target running" : "Target not running"}
                 </span>
               ) : null}
-            </div>
+            </div>}
           </div>
           <span className={`status-chip ${stagingConfigured ? "healthy" : "unknown"}`}>
-            {stagingConfigured ? "Enabled" : "Not configured"}
+            {stagingConfigured ? "Enabled" : stagingView.unknown ? "Unavailable" : "Not configured"}
           </span>
         </div>
         {stagingConfigured ? (
@@ -589,7 +587,7 @@ export default async function StagingPage({ params, searchParams }: Params) {
           </div>
         ) : null}
 
-        {!stagingConfigured && (
+        {!stagingEnabled && (
           <p style={{ margin: "0.75rem 0 0", fontSize: "0.9rem" }}>
             Enable staging in <Link href={`/apps/${siteId}/settings`} className="action-link">Settings</Link>. Setup may take a few minutes; refresh this page to check progress.
           </p>
@@ -901,17 +899,6 @@ export default async function StagingPage({ params, searchParams }: Params) {
             </>
           ) : null}
 
-          {!stagingConfigured ? (
-            <article className="card">
-          <h3 className="card-title">Staging Not Configured</h3>
-          <p className="card-muted" style={{ marginBottom: 0 }}>
-              The infrastructure API does not currently report a usable staging environment for this app. Sync and promote controls stay hidden until staging is detected.
-          </p>
-              <p style={{ margin: "0.75rem 0 0", fontSize: "0.9rem" }}>
-                Next step: configure staging in <Link href={`/apps/${siteId}/settings`} className="action-link">Settings</Link>, then return here for dry-run preflight and workflow previews.
-              </p>
-            </article>
-          ) : null}
       </>
     </div>
   );

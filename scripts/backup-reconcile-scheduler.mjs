@@ -17,18 +17,22 @@ function toPositiveInt(value, fallback) {
   return Math.floor(parsed);
 }
 
-function resolveReconcileUrl() {
-  const directUrl = (process.env.BACKUP_RECONCILE_URL || "").trim();
-  if (directUrl) {
-    return directUrl;
-  }
+export function resolveReconcileUrl(env = process.env) {
   // Inside the container (the default), call the app directly: machine tokens
   // are only honoured on local requests. A separate worker container uses the
   // public address, which also needs OPS_TOKEN_ALLOW_REMOTE=true on the app.
-  const nextAuthBase = normalizeBaseUrl(process.env.NEXTAUTH_URL);
-  if (nextAuthBase && (process.env.JONGO_WORKER_MODE || "").trim().toLowerCase() === "external") return `${nextAuthBase}/api/ops/backup-reconcile`;
+  const external = (env.JONGO_WORKER_MODE || "").trim().toLowerCase() === "external";
+  const directUrl = (env.BACKUP_RECONCILE_URL || "").trim();
+  if (directUrl) {
+    if (external || ["127.0.0.1", "localhost", "[::1]"].includes(new URL(directUrl).hostname)) {
+      return directUrl;
+    }
+    console.warn("[backup-reconcile] Ignoring non-local BACKUP_RECONCILE_URL for embedded worker; using loopback.");
+  }
+  const nextAuthBase = normalizeBaseUrl(env.NEXTAUTH_URL);
+  if (nextAuthBase && external) return `${nextAuthBase}/api/ops/backup-reconcile`;
 
-  const port = (process.env.PORT || "3000").trim() || "3000";
+  const port = (env.PORT || "3000").trim() || "3000";
   return `http://127.0.0.1:${port}/api/ops/backup-reconcile`;
 }
 

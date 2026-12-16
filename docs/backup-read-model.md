@@ -6,6 +6,20 @@ Define the operator-facing fields Jongo should use when presenting backup state.
 
 This is a display contract, not an execution contract.
 
+## Scheduled backups and promotion readiness
+
+Show the most recent scheduled success separately from manual restore points.
+If scheduled runs stop across sites, check the production worker log for
+`backup-reconcile` failures. For an embedded worker leave `BACKUP_RECONCILE_URL`
+blank: the job must call the local app, not its public domain. After a config
+change, redeploy and verify a completed `scheduled` record, not only a job start.
+
+Promotion may use a recent manual backup. Check the selected production app,
+its staging opt-in and its exact or recorded staging target before presenting
+Go Live. A shared project environment does not establish that a staging copy
+belongs to this app. Confirm the staging URL and check for newer production
+changes before publishing.
+
 ## What Jongo Should Answer
 
 - What is backed up?
