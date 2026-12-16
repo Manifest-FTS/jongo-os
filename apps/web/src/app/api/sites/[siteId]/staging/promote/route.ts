@@ -738,11 +738,15 @@ export async function POST(req: Request, { params }: Params) {
 
     return blockedPromoteResponse({
       status: 409,
-      error: "Staging-to-production preflight is blocked.",
+      error: `Cannot promote ${site.name || site.slug || "this app"}: ${preflight.detail}`,
       promoteAttemptId,
       idempotencyKey,
       blockingReason: "staging_to_production_preflight_blocked",
-      actionHint: "Resolve preflight blockers shown in staging readiness, then retry promotion.",
+      actionHint: !site.stagingEnabled
+        ? "Staging is off for this app. Select the app whose staging site you edited."
+        : !stagingConfigured
+          ? "No matching staging copy was found. Refresh and contact support if it is still missing."
+          : backupReadiness.nextStep || "Check this app's Backups tab before retrying.",
       preflight
     });
   }

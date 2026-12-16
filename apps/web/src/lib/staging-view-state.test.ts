@@ -4,6 +4,13 @@ import { resolveStagingViewState } from "./staging-view-state";
 const ready = { environmentReady: true, targetAttached: true, stagingEnabled: true };
 
 describe("resolveStagingViewState", () => {
+  it("does not offer promotion for an opted-out sibling in a shared staging environment", () => {
+    const off = resolveStagingViewState({ ...ready, stagingEnabled: false });
+    expect(off.configured).toBe(false);
+    expect(off.hideControls).toBe(true);
+    expect(off.detail).toContain("selected the right app");
+  });
+
   it("reports staging as active when both signals are present", () => {
     const s = resolveStagingViewState(ready);
     expect(s.configured).toBe(true);
