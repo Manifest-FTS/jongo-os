@@ -1,7 +1,11 @@
 # Fuscarino WordPress incident - 2026-12-11
 
-Status: **containment, fleet remediation and residual sweep completed (latest
-scans clean); incident remains open pending owner actions and 24h/72h rechecks**.
+Status: **open: NOT closable**. The 72h recheck (2026-12-21) found a new live
+backdoor on waterfallkeepersofnc.org, planted 2026-12-20 through an
+unauthenticated WP Rocket path. It was re-exploited the same way on
+2026-12-23, when a web-root shell ran a command. Both are contained, and the
+exploited WP Rocket features are now off (see below). The 24h/72h recheck
+clock restarts at 2026-12-24 03:00 UTC.
 Reviewers: **Jongo platform admins** (named reviewer: Arun), alerted through
 Jongo's in-app and branded email admin notifications.
 Follow the [WordPress security policy](../wordpress-security-policy.md).
@@ -268,6 +272,477 @@ paths, hashes and token names on the server.
   return HTTP 200; waterfallkeepersofnc.org no longer emits `?>`; fuscarino.com
   has one published post (ID 49) and no spam on the homepage.
 
+## Owner access reissue (2026-12-16)
+
+Approved by Arun: reissue all six aptennis administrators plus Fuscarino
+author 1, end their sessions, and deliver access by WordPress reset email.
+At ~15:58 UTC, for each account below, the password was set to a random
+40-character value that was never printed or stored, and every WordPress session
+token was destroyed (verified afterwards: **0 sessions** on all seven).
+Application passwords were not touched; devkev's single aptennis application
+password is still under coordinated review. Action logs (no secrets) are root-only:
+`fuscarino-20261211/access-reissue-20261216.json` and
+`fleet-20261211/aptennis-access-reissue-20261216.json`.
+
+| Site | Accounts | Reset email |
+|---|---|---|
+| fuscarino.com (`a11fc6`) | `cfuscarino` (ID 1) | **Not sent**: the site has no mail transport (no SMTP plugin, no sendmail), and its `home` is still the `fuscarino.manifest-fts.com` fallback |
+| aptennis.org (`m7qt76`) | `kevinw` 1, `aaronw` 3, `fuscarino` 4, `superdistros` 5, `devkev@manifestfts.com` 6, `danielperes` 12 | **Not delivered**: the site sends through the WP SendGrid Mailer plugin, whose API key returns HTTP 401 from SendGrid |
+
+Because mail does not work on either site, "Lost your password" will not work
+either. **All seven accounts are locked out until access is handed over another
+way** (for example a working mail key on aptennis, or reset links sent through
+Jongo's own email). The unused reset keys WordPress generated expire after 24 hours.
+
+Observations made while listing aptennis users (not acted on):
+
+- `Admin` (ID 22) shows a 2022 registration date but has a higher ID than
+  `wphelp` (ID 21, registered 2026-08-31). WordPress IDs are sequential, so that
+  date was almost certainly forged. Treat `Admin` as rogue, not as a 2022 owner.
+- Probe-style GiveWP donor accounts were registered 2026-08-30/31, just before
+  the first rogue admin: `pwn_ffc9a452`, `pocvisddb6jt43w` (`poc.local`),
+  `Nx_65kke44p`, and four `a17881…`/`a1788…` accounts with `example.com`
+  addresses. This points to a GiveWP-path entry on aptennis and should be
+  checked against the installed Give version.
+
+## waterfallkeepersofnc.org: which container, and WP Rocket history (2026-12-16)
+
+**Container correction.** The live site `waterfallkeepersofnc.org` is served by
+`oqcc7xm49tb98otptx9ymtx7`. `txgklff56ctvw936jrrnpbdf` is a staging copy, served
+only at `wordpress-txgklff56ctvw936jrrnpbdf.manifest-fts.com`. Its `home` option
+still says waterfallkeepersofnc.org, which is why earlier notes labelled it as
+the live site. The WDG family above was found on the staging copy. Both
+containers carry the same premium plugins and both need the vendor reinstall.
+
+**Why WP Rocket was off from 2026-09-05 (most likely; not proven).**
+
+- 2026-09-04 12:02 UTC: WPMU DEV Hub auto-updated WordPress core to 7.1 (Defender
+  audit log, IP 18.204.159.253).
+- 2026-09-05: the audit log records 1 event all day (59-561 a day before and
+  after), which fits a site that was failing to load WordPress.
+- 2026-09-05 13:19-15:58 UTC: two root SSH sessions on the client-app host from
+  the control-plane host `5.78.204.111` (`last`).
+- The same day, the WP Rocket 3.21.3 and Gutenberg 23.1.1 plugin folders were
+  renamed to `wp-rocket.disabled-20260905` and `gutenberg.disabled-20260905`.
+  The 2026-12-11 inventory (`tooling-20261211/pv.json`) shows both names.
+  WordPress then dropped both plugins from `active_plugins` because their files
+  had gone. That is why no deactivation was logged: it happened outside
+  WordPress, not through wp-admin, Jongo (no `AuditLog` rows that week) or Hub.
+- On 2026-12-13 the WP Rocket folder was renamed back and the plugin was
+  activated at 18:11:46 UTC ("Guest", 127.0.0.1: a CLI run, not a user).
+  Gutenberg is still disabled.
+
+Conclusion: someone with root access turned both plugins off by renaming them
+while troubleshooting the site after the WordPress 7.1 auto-update. No PHP error
+log was kept, so the exact error and person are not recorded. Ask whoever had
+control-plane access on 2026-09-05. Nothing points to the attacker: the
+sessions came from the control-plane host, and the `.disabled-…` suffix matches
+how staff turned off other plugins (for example
+`constant-contact-forms.disabled-1779831678`). This does not show the WP Rocket
+code is clean; the vendor reinstall below is what settles that.
+
+## Premium plugin vendor reinstall, waterfall (2026-12-16)
+
+Approved by Arun: latest vendor releases, staging first, then live; quarantine
+the unofficial migration fork. Evidence is root-only under
+`/root/wordpress-incidents/vendor-reinstall-20261216/`: `packages/` (zips +
+`SHA256SUMS`), per-container `plugins-before.tgz`, `database-before.sql`,
+`replaced/` (old plugin folders) and `ioc-after.json`. The files that held the
+licence-bearing download links were shredded after use.
+
+**Fetched and replaced on both containers** (staging 16:47 UTC, live 16:50 UTC):
+
+| Plugin | Live before | Installed | Source |
+|---|---|---|---|
+| WP Rocket | 3.21.3 | 3.24 | api.wp-rocket.me (site licence) |
+| Elementor Pro | 4.0.3 | 4.4.3 | Elementor (site licence) |
+| Elementor (needed by Pro 4.4.3) | 4.0.8 | 4.4.3 | downloads.wordpress.org |
+| WP Defender (Pro) | 6.0.0 | 6.5.0 | wpmudev.com (site API key) |
+| Smush Pro | 4.4.1 | 4.4.1 | wpmudev.com |
+| SmartCrawl Pro | 3.17.3 | 3.17.3 | wpmudev.com |
+| WPMU DEV Dashboard | 5.0.4 | 5.0.4 | wpmudev.com |
+
+- Every zip passed integrity checks, had a single correctly named top folder, no
+  unsafe paths and the expected version header. The IOC scanner returned
+  NO_INDICATORS and ClamAV (definitions 28213) found nothing on the extracted files.
+- Swaps were folder renames on the same filesystem, so each was instant. Old
+  folders were moved to `replaced/`, not deleted.
+- WP Rocket's upgrade routine was run (settings now 3.24) and its page cache was
+  purged on live. `advanced-cache.php` was regenerated by 3.24 on both
+  containers. Live origin TTFB is 2-6 ms again (cache hits).
+- One PHP fatal on each container in the second after the swap (stale OPcache:
+  `revalidate_freq` is 60 s). Live was cleared by a graceful Apache reload; no
+  fatals since. All tested pages returned 200 internally and through
+  Cloudflare. The IOC scan of both full webroots afterwards was NO_INDICATORS.
+- Quarantined the inactive unofficial `All-In-One-WP-Migration-With-Import-master`
+  fork from live to `oqcc7xm49tb98otptx9ymtx7/quarantine/`. Staging still has a copy.
+
+**Nulled (pirated) premium plugins found.** These are not vendor builds and have
+no real licence, so a vendor download is impossible without buying one:
+
+- **Essential Addons for Elementor Pro 6.8.0**: the main file hardcodes a public
+  "GPL" licence key and forces status `valid`; licence checks and notices are
+  patched out ("GPL bypass" comments in `essential_adons_elementor.php`,
+  `License/Manager.php`, `License/CronChecker.php`).
+- **Smart Slider 3 Pro 3.5.1.36**: `ModelLicense.php` is patched to always report
+  an active licence ("License bypass"). Its updater also crashes with a TypeError
+  on every update check because the vendor rejects the request.
+
+Both still run on staging and live. Nulled packages are a common malware
+carrier, so treat them as untrusted until replaced or removed.
+
+**Not reinstalled (no usable licence):** Toolset Types, Blocks, Forms (CRED)
+and Maps. The Toolset subscription stored on the site expired on 2025-06-23.
+WP Go Maps Pro and ACF Theme Code Pro have no licence on the site. No other
+fleet site holds these licences. I found no tampering markers in them, but
+that does not verify them.
+
+**Entry point on staging.** "NX System Diagnostics" (2.1.0) is the WDG malware
+plugin `wdg-e7c46b04`. The Defender audit log shows the `danielperes`
+administrator signing in to staging through **WPMU DEV Hub SSO** at 2026-09-29
+19:02:18 UTC (Cloudflare IP 188.114.102.174). Within 37 s that session uploaded and
+installed `starter-checker-sys41` (webshell) and `wdg-e7c46b04`, and activated the
+latter. Staging `advanced-cache.php` was rewritten 11 s later (now regenerated).
+Earlier, on 2026-09-03, `danielperes` was brute-forced on staging. Because the
+login was Hub SSO, not a WordPress password, the likely compromise is
+**Daniel Peres's WPMU DEV Hub account** (or another Hub team login). On live,
+`danielperes` last signed in through Hub SSO on 2026-09-26 (session long expired),
+and someone requested a password reset for that account on 2026-10-17.
+
+## aptennis.org: live backdoors found and removed (2026-12-18)
+
+Found during performance work, in files the 2026-12-11 sweeps reported clean.
+
+**What was there**
+- `wp-content/plugins/fusion-core/includes/bootstrap.php` (Avada Core 5.4.1):
+  an injected block at the top of the file. A POST with
+  `curl_multi_select_gj` set called the function named in
+  `date_parse_from_format_os` with the arguments in `defined_mp`. That is
+  arbitrary PHP function execution, for example `system`.
+  - fusion-core is active and this file loads on every request, so the
+    backdoor was **live in production**.
+- `wp-content/plugins/hello.php` (Hello Dolly 1.7.2): the same shell, keyed on
+  `ctype_digit_uk` / `openssl_x509_parse_oa` / `date_parse_ox`.
+- `wp-content/timezone_open-eoeckv.php`: a loader that runs
+  `wp-content/5253c952.png` as PHP. The `.png` payload was no longer present.
+- All three files have mtime/ctime **2026-08-30 17:04:14 UTC**. That is the
+  likely compromise date, three months before the Fuscarino incident.
+
+**Containment (2026-12-18 ~02:50 UTC)**
+- Originals were copied to
+  `/root/wordpress-incidents/aptennis-backdoor-20261218/original/`, with
+  `SHA256SUMS.original`.
+- The exact injected block was removed from both plugin files, leaving the rest
+  of each file unchanged. `php -l` passes.
+- The loader was moved to the evidence folder as `.txt`.
+- Apache was reloaded gracefully to clear OPcache. The homepage returned 200
+  before and after.
+
+**Checks after containment**
+- A scan of every Docker volume on the client host for the same pattern (a
+  variable assigned from `$_POST`/`$_GET`/`$_REQUEST`/`$_COOKIE`, then called
+  as `$fn(...$args)`) found only these two files. No other site has an
+  `include` of an image or text file as PHP.
+- WordPress core 7.2 matches the official checksums (4127 files). Every
+  wordpress.org plugin matches its checksums: akismet, event-tickets, give
+  4.16.7.2, wp-sendgrid-mailer.
+- No PHP files in uploads. The only mu-plugin is Jongo's `manifest-smtp.php`.
+- There are no access log hits for the loader, but container logs only go back
+  to 17 Dec, so earlier use can't be ruled out.
+
+**Why the earlier sweeps missed it:** the block uses only `$_POST` and a
+variadic call. It has no `eval`, `base64_decode` or long encoded strings, so
+signature and IOC scans pass it.
+- Two rules were added to `wordpress-security-scan.py`: `request-variadic-call`
+  and `media-include-loader`.
+- They catch all three evidence files.
+- A full `--fleet` run on 2026-12-18 after the cleanup was `NO_INDICATORS`,
+  with no false positives.
+- The updated scanner is installed in `/usr/local/lib/jongo/`; the old copy is
+  `/root/wordpress-security-scan.py.bak-20261218`.
+
+**Still open (aptennis)**
+- Avada (`fusion-builder` 3.4.1, `fusion-core` 5.4.1,
+  `fusion-white-label-branding`) and `give-recurring` can't be verified
+  against official checksums, and Avada is 2021-era with known
+  vulnerabilities. Replace them from the vendor (needs the Avada/ThemeFusion
+  and GiveWP licences), or retire the site.
+- Treat the site as compromised since 2026-08-30:
+  - rotate DB credentials and salts;
+  - the admin password reset on 2026-12-16 already ended sessions;
+  - remove the rogue `Admin` (ID 22);
+  - review GiveWP donor and payment settings for tampering.
+- The entry point is still not established. GiveWP had object-injection RCE
+  bugs in 2024, and GiveWP probe accounts were already seen on this site.
+
+## 24h and 72h rechecks (2026-12-21)
+
+The clock starts at the last remediation, aptennis on 2026-12-18 ~02:50 UTC.
+Evidence: `/root/wordpress-incidents/rechecks-20261221/` (root-only).
+
+**+24h checkpoint (2026-12-19), from the scheduled logs** (no separate run was
+made at the time; window 2026-12-17 → 2026-12-21):
+- Hourly IOC scan: 107 runs, all `NO_INDICATORS`, 17 volumes, 0 errors
+  (228,281 → 229,136 files).
+- Daily raw-file ClamAV: 12-18, 12-19, 12-20, 12-21 all `NO_INDICATORS`
+  (definitions 28214–28217, ~385,000 files, ~30 min each).
+- Process IOC scan: 317 runs, all ok.
+- **None of these caught the waterfall backdoor planted 12-20 10:32** (see
+  below). Clean scheduled scans were not evidence of a clean fleet.
+
+**+72h recheck (2026-12-21 10:30–11:00 UTC)**, `wordpress-incident-recheck.py`
+(read-only host-volume and SQL reads; `recheck-72h.json`/`.txt`):
+- Core vs official release (SHA-1, every file outside `wp-content`): all 17
+  volumes 0 missing, 0 unexpected extras. Mismatches:
+  - waterfall staging: `license.txt`, `readme.html` (non-executable, from the
+    staging core copy).
+  - yewe3w: `wp-admin/includes/update-core.php` is the official **7.2** file.
+    A failed auto-update (`auto_core_update_failed`, 7.0.9 → 7.2) left it, plus
+    `wp-content/upgrade/wordpress-7.2-new-bundled-*` (4,078 files, all matching
+    official 7.2, no extras). Benign; finish or roll back the update.
+- MU plugins: all known. `styles.php` (310 B, CSS enqueue only) on teach.lgbt
+  and gse.education; Local "live link helper". Benign.
+- Upload executables: only plugin deny `.htaccess`, empty `index.php` and the
+  99 B WPForms index. Benign.
+- Executables changed since 12-18: plugin updates on gimmeepower (wpforms-lite,
+  woocommerce, insta-gallery, all verified against wordpress.org), WP Rocket on
+  yewe3w, AI1WM `storage/.htaccess` regenerations, the waterfall staging sync,
+  **and the fake Cache Enabler on waterfall prod**.
+- Accounts: no new privileged users anywhere. teach.lgbt gained 195
+  subscribers since 12-18, matching its 40–100/day pattern since August
+  (`users_can_register=0`, so a plugin registers them). Admin ID 1710 on
+  teach.lgbt has a `0000-00-00` registration date. sohps user 2 has duplicate
+  identical capability rows (already in the 12-11 backup).
+- Application passwords: none new; latest use 2026-11-04.
+- Content: no posts after the cleanup carry spam tokens (only substring false
+  positives like "specialist"); no scheduled posts.
+- Public probes: 16 running sites 200 (gse.education 503, maintenance mode),
+  0 spam tokens, XML-RPC 403, PHP under uploads 403.
+- Package verifier on gimmeepower and waterfall: Forminator 1.53.2 on waterfall
+  has 50 modified files plus 10 Pro add-ons (probably the WPMU DEV Pro build;
+  compare with the vendor package). **Cache Enabler 1.3.0 is a fake.**
+
+**Archive-expanded ClamAV** (`wordpress-av-archive-scan.py`, offline, all 17
+volumes; ClamAV 1.5.5, definitions 28218, 4.3 h old): **NO_INDICATORS**
+(2026-12-21 11:15–11:30 UTC, 890 s). 1,780 archives were expanded: 1,732 gzip
+(mostly WP Rocket `.html_gzip`), 43 zip, 3 `.wpress` and 2 extension-only.
+18,797 member files were scanned, with 0 detections, 0 `Heuristics.Limits`
+hits and 0 errors (`av-archive-expanded.json`).
+- The first attempt was too slow (one clamscan per file) and was stopped.
+- The second attempt was INCOMPLETE: the `.wpress` parser didn't cut header
+  fields at the first NUL and didn't recognise AI1WM's end-of-archive block.
+  Fixed, then rerun.
+- The run started after containment, so the waterfall files were already in
+  quarantine. Scanned there separately, ClamAV detects none of them.
+
+## waterfallkeepersofnc.org: WP Rocket beacon to PHP drop to fake plugin (2026-12-20)
+
+Found by the 72h recheck. Evidence and quarantine:
+`/root/wordpress-incidents/waterfall-cache-enabler-20261221/` (0700, files
+0600). Volume tarballs and DB dumps of prod and staging (taken 10:55 UTC,
+before any change), container logs since 12-19, `SHA256SUMS`, and
+`quarantine/<uuid>/manifest.json` (site, path, size, SHA-256, action).
+
+**Entry point: unauthenticated, through WP Rocket 3.24.**
+1. WP Rocket's performance-hints beacon (an unauthenticated `admin-ajax.php`
+   POST) stores "external domains" per URL in
+   `wp_wpr_preconnect_external_domains`. WP Rocket prints them as
+   `<link ... rel="dns-prefetch">` on that page.
+2. The attacker submitted URLs ending in `.php?x=rel=stylesheet`. WP Rocket's
+   lazy-load-background-CSS treats any `<link>` containing `rel=stylesheet` as a
+   stylesheet. It downloaded the attacker's file and saved it as
+   `wp-content/cache/background-css/1/<host>/<name>.php`.
+3. Apache executed that file. PHP was only denied under uploads, not cache.
+
+Timeline (UTC):
+- 12-19 11:58: first wave from `avenewfinance.com` used `../` traversal
+  (`confirm-i18n.php`, `cleanstring-pt.php`, `action-zip.php`,
+  `manager-mo.php`). Every request returned 404; nothing landed.
+- 12-20 10:31–10:32: enumerated tags and categories by ascending count to find
+  uncached pages, then poisoned `/category/faqs` (`genmas.fit/ce-thin.php`).
+- 10:32:40: first `ce-thin.php` hit (200). 10:32:41: the fake
+  `plugins/cache-enabler` was written, with a forged mtime of 2026-12-12.
+- 10:39–10:42: second shell `font-cache-adm1.php` via `/%63ategory/fa%71s` and
+  `/category/junior-keepers` (URL encoding sidesteps "already processed").
+- 10:42:38: attacker logged in at `wp-login.php` (302), then activated
+  `cache-enabler` at 10:42:54. From 10:43 there were repeated
+  `POST /wp-json/ce/v1/sync` calls (the command channel).
+- 12-21 02:14: WP Rocket preload regenerated the poisoned page and re-fetched
+  `ce-thin.php`. The poisoned row would have kept re-dropping it.
+
+Fake plugin (`Cache Enabler` 1.3.0, "Site Tools", example.com URI; the real one
+is KeyCDN's): hides itself from the plugin list and exposes a `ce/v1` REST
+command channel. It has command execution (eval/assert/shell functions), file
+writes, OpenSSL-encrypted transport and beacons to `genmas.fit`. Options
+`ce_root`, `ce_allow_users`, `ce_prefs`, `ce_pinged`. SHA-256:
+- `cache-enabler.php` 35e064c7…2a2d88 (5,398 B)
+- `uninstall.php` 9c2847d6…cd35190 (2,343 B)
+- `includes/class-ce-exec.php` dfd1ba51…c1c4585 (28,477 B)
+- `includes/class-ce-crypto.php` f7db4e7d…2d89264 (12,199 B)
+- `includes/class-ce-transport.php` 07d6c3c0…0900648 (7,646 B)
+- `includes/class-ce-stealth.php` 57f67767…008d061 (3,566 B)
+- `includes/class-ce-ping.php` 0914a856…86f91 (3,508 B)
+- cache drops `ce-thin.php` 292bb2e5…ec7d07 (3,254 B) and
+  `font-cache-adm1.php` 0b1ac45d…4723fd (1,056 B)
+
+ClamAV (definitions 28218) detects **none** of these files.
+
+**My error, waterfall staging.** During the performance task on 2026-12-21 I
+rsynced prod plugins to staging and activated the plugin set (~09:51 UTC). I
+had misread Cache Enabler as harmless, so staging ran the backdoor publicly for
+about an hour. No cache drops reached staging, and it has no poisoned beacon
+rows.
+
+**Containment (2026-12-21 10:59–11:10 UTC, on-call rule):**
+- Both containers were stopped while files were moved. The plugin directory
+  (prod and staging) and `cache/background-css/1/genmas.fit/` (prod) were
+  quarantined, not deleted. The two cached pages carrying the link
+  (`category/faqs`, `bimonthly-waterfall-cleanup`, html and gzip) were also
+  quarantined.
+- DB: `cache-enabler` removed from `active_plugins`. The 8 poisoned
+  preconnect rows (copy in `preconnect-poisoned-rows.tsv`) and the 4 `ce_*`
+  options were deleted; their values are in the 10:55 dumps. Cron is clean: all
+  hooks belong to known plugins.
+- Salts rotated (8 keys each, previous `wp-config.php` kept in quarantine). All
+  sessions ended on both sites. Admin user 2's password was set to an
+  unrecorded random value; the owner needs a reissue. Containers were restarted
+  as fresh workers.
+- **Fleet:** appended
+  [`jongo-wordpress-cache-security.conf`](../../scripts/host/jongo-wordpress-cache-security.conf)
+  to the shared read-only Apache config, in place (same inode; previous copy
+  in evidence). It denies PHP under `/wp-content/cache/` with the engine off.
+  `apachectl -t` passed on all 16 containers, followed by a graceful reload. A
+  probe PHP in the prod cache returned 403 and did not execute (`.php`,
+  `.PHP`, path-info). Pages, wp-login, uploads 403 and XML-RPC 403 all
+  unchanged.
+- Verified: shells, plugin and `/wp-json/ce/v1/sync` all 404; homepage and
+  login 200; no `genmas`/`avenewfinance` reference in any cache file (gzip
+  included) or rendered page.
+- Fleet hunt: no poisoned beacon rows on the other 6 WP Rocket 3.24 sites, and
+  no PHP in any site's `wp-content/cache`. Only waterfall prod and staging have
+  a `background-css` tree (lazy background CSS on).
+- Files changed while the shell was live (12-20 10:00 → containment): apart
+  from the plugin and drops, only empty Forminator `index.php` stubs and the
+  regenerated Essential Addons `eael.js`. No core, theme or other plugin files.
+
+**Detection fixes:** `wordpress-security-scan.py` gained rules
+`executable-cache-review` (any PHP under `wp-content/cache`, like uploads),
+`fake-cache-enabler-rest` and `poisoned-rocket-hint`, plus the 9 hashes. On the
+quarantine copy it finds all 13 files and the poisoned page. After installation
+the fleet scan was `NO_INDICATORS` across 229,562 files and 17 volumes, and the
+tests pass (21). `wordpress-incident-recheck.py` no longer skips PHP in
+`wp-content/cache`, the gap that hid the drops from its "changed executables"
+list.
+
+**Open (waterfall):**
+- Treat everything readable by the web user as exposed: DB password in
+  `wp-config.php`, WooCommerce/PayPal and Stamps.com keys, WP Rocket and other
+  licence keys, Constant Contact and SMTP credentials. Rotate them (Kevin).
+- All five admins: reset passwords and enable MFA. The attacker logged in at
+  10:42:38, and the plugin hooks `$_POST`, so later admin logins may have been
+  captured. A user 2 session at 10:48 came from 104.193.135.106. Which account
+  logged in, and how (password reuse or capture by `ce-thin.php`), is not yet
+  established.
+- Decide whether to keep WP Rocket's lazy background CSS and performance
+  hints. Report the beacon-to-file-write chain to WP Rocket (Arun; outward
+  report, needs approval).
+- Rotate the remaining staging secrets; staging is still publicly reachable for
+  QA.
+
+## waterfallkeepersofnc.org: re-exploited through the same beacon (2026-12-23)
+
+Found from the hourly IOC alerts of 2026-12-24 (00:06, 01:04, 02:05 UTC:
+`poisoned-rocket-hint` x5, `executable-upload-review` x2). Evidence:
+`/root/wordpress-incidents/waterfall-rocket-reinfection-20261223/` (0700, files
+0600): `MANIFEST.tsv` (path, size, SHA-256, mtime, owner), `quarantine/`, and
+the preconnect table before cleaning
+(`wpr_preconnect_external_domains.sql.gz`).
+
+**What happened (UTC).** The 2026-12-21 containment removed the poisoned rows
+but left WP Rocket's performance-hints beacon and lazy background CSS on, so
+the same chain worked again.
+- 12-23 16:28:41: first new poisoned preconnect row. 16:28:43: a PHP file was
+  written to the **web root**, `wpr-7472fa8e2e4fcde3.php` (2,844 B, SHA-256
+  8b09b2e0…930e86), plus a `.php.json` sidecar. The web root is outside the
+  cache and uploads PHP deny rules.
+- 16:28:47: `GET /wpr-7472fa8e2e4fcde3.php?p=poc&c=id` returned **200**: a
+  proof-of-concept command ran on prod. The same name was tried under
+  `wp-content/uploads/` (403) and `wp-content/` (404). There were no other
+  requests to it.
+- 19:00:01 and 19:00:52: two more drops under uploads,
+  `uploads/wp-includes/index.php` (390 B, 177b2e91…37d547) and
+  `uploads/wp-site-health-a0b6a0b1ca.php` (527 B, 41584ac8…1cb509), each with a
+  `.php.json` sidecar. About 25 requests to them from 172.68.192.193
+  (Cloudflare edge) all returned **403**; they never ran.
+- 32 poisoned rows in total (16:28–19:01), on archive and category URLs. WP
+  Rocket kept rendering them into newly cached pages, which is why the alert
+  repeated every hour.
+
+**Containment (2026-12-24 02:53–02:59 UTC, on-call rule: files absent from any
+official release; endpoint blocked because abuse was live):**
+- The three drops and their sidecars were copied to `quarantine/` and moved out
+  of the webroot; the empty `uploads/wp-includes/` was removed.
+- Installed the must-use plugin `jongo-wp-rocket-page-cache-only.php` on prod.
+  It turns off WP Rocket's above-the-fold, lazy-render and preconnect
+  optimisations and stops the beacon script, so no new hints are stored or
+  printed. `lazyload_css_bg_img` itself was not changed (still Arun's decision).
+- Deleted the 32 poisoned rows (116 clean rows remain; dump kept in evidence
+  and in `/root/wordpress-perf-backups/oqcc7xm49tb98otptx9ymtx7-reinfection-20261224-025411/`)
+  and purged the WP Rocket page cache.
+- Verified: `/`, `/events/` and `/category/faqs/` return 200 with no beacon
+  script and no poisoned hint. The fleet IOC scan rerun at 02:59 was
+  `NO_INDICATORS`. Nothing else turned up: no other `*.php.json` sidecars, no
+  unexpected PHP in the webroot or `wp-content`, and no new mu-plugins.
+- Smush Pro (4.4.1 → 4.5.0) and Instagram Feed (6.18 → 6.19) files changed at
+  12-23 21:13. These look like plugin auto-updates, but Smush Pro 4.5.0 is not
+  yet checked against a vendor copy.
+
+**Why the alert looked odd.**
+- **"ClamAV: MISSING at unknown time"** is a false alarm. The AV log is
+  rotated at midnight and stays empty until the daily 03:00 run; the 12-23 run
+  finished successfully.
+- **Scanner gap:** the IOC scan flagged the two blocked uploads drops but
+  **not** the executable web-root file, in three runs. Unknown PHP in the
+  webroot needs a rule (compare top-level files to the core release).
+
+**Follow-up containment (2026-12-24, after the above):**
+- Entry this time: the hint
+  `https://<random>.trycloudflare.com/../../../../../wpr-7472fa8e2e4fcde3.php?rel=stylesheet`.
+  Lazy background CSS saves under `wp-content/cache/background-css/1/<host>/`,
+  and five `../` segments climb from there to the web root. The 12-19 traversal
+  attempt (404s) was the same idea with the wrong depth.
+- **Lazy background CSS (`lazyload_css_bg_img`) turned off** on waterfall prod
+  and staging, the only two fleet sites with it on (all others are 0). This is
+  reversible containment: the setting was stored as `s:1:"1"` and changed to
+  `s:1:"0"`. Previous values:
+  `<uuid>-wp_rocket_settings-before-bg-off.txt` in the evidence dir. Both
+  containers were restarted, and the prod `background-css` tree was moved to
+  evidence (`background-css-tree-prod/`). Verified: 200 on `/`,
+  `/category/faqs/`, `/wp-login.php`; no page references `background-css`; no
+  new tree is written.
+- The 2026-12-21 containment left this sink on. I told the Waterfall session
+  not to touch the setting pending review, and my fleet check of the flag
+  matched the wrong key length, so it printed "unknown". That was a mistake; the
+  sink should have been turned off on 12-21.
+- Scanner: new rules `unexpected-root-php` (PHP in a WordPress web root that
+  is not a core file; no fleet site has any) and `rocket-php-sidecar` (any
+  `*.php.json`, meaning WP Rocket saved a fetched file as PHP), plus the 3 new
+  hashes. Tests: 41 pass. The installed scanner flags the synthetic
+  root shell and sidecar and the quarantined copies (hash). The fleet scan after
+  installing was `NO_INDICATORS` (229,088 files, 17 volumes).
+- Fleet: no traversal or `.php` beacon rows on any other WP Rocket site, and no
+  `*.php.json` sidecars anywhere.
+
+**Open (waterfall), in addition to the list above:**
+- Keep lazy background CSS and performance hints off until WP Rocket ships a fix
+  (report the chain to WP Rocket: Arun, outward report, needs approval).
+  Consider a fleet Apache rule that denies non-core PHP in the web root.
+- The web-root shell ran a command, so the credential rotation above (DB
+  password, keys, admin passwords) is now more urgent.
+- Check Smush Pro 4.5.0 against a vendor download. Confirm the 03:00 ClamAV run
+  completes.
+- Recheck clock restarts at 2026-12-24 03:00 UTC (+24h 12-25, +72h 12-27).
+
 ## Earlier verification (superseded)
 
 - Final official core recheck: **54,619 runtime core files**, all 16 containers,
@@ -292,13 +767,26 @@ paths, hashes and token names on the server.
 - Reissue author 1's administrator access securely, verify client integrations
   and keep XML-RPC denied unless an exemption is approved. Recheck published
   and scheduled content as well as files throughout the recurrence window.
-- Trusted vendor reinstall of premium plugins on txgklf (Elementor Pro, Toolset,
-  CRED, Smart Slider Pro, WP Defender, Smush Pro, etc.); only droppers/locks were
-  removed from them.
-- Owners: reissue access for Fuscarino author 1 and aptennis owners; confirm
-  whether aptennis `Admin` (2022) and test-site user "yun" are legitimate.
-- Offline archive-expanded AV scan.
-  Determine the entry point; it has **not** been established.
+- waterfall premium plugins: the licensed ones were reinstalled from vendor
+  downloads on 2026-12-16 (see above). Still open: replace or remove the nulled
+  Essential Addons Pro and Smart Slider Pro; get vendor copies of Toolset (renew
+  the licence), WP Go Maps Pro and ACF Theme Code Pro; delete the migration fork
+  on staging.
+- Lock down WPMU DEV Hub: review Daniel Peres's Hub account and Hub team
+  access, reset its password and turn on 2FA. Hub SSO was used to install the
+  WDG malware on staging. Check Hub's own activity log for other sites.
+- Owners: passwords for Fuscarino author 1 and all six aptennis admins were
+  reset and their sessions ended on 2026-12-16 (see above). **Still open: get
+  the new access to the owners**, because neither site could send the reset
+  email. Confirm whether test-site user "yun" is legitimate; aptennis `Admin`
+  is very likely rogue (forged registration date).
+- aptennis.org: live POST backdoors in Avada Core and Hello Dolly were found
+  and removed on 2026-12-18 (see above). Replace the unverifiable Avada and
+  give-recurring plugins from vendor copies, rotate DB credentials and salts,
+  and remove the rogue `Admin`. The scanner now detects this pattern.
+- Offline archive-expanded AV scan: done 2026-12-21, NO_INDICATORS (see the rechecks section).
+  Entry point for the original 12-11 compromise is still **not** established
+  (the waterfall 12-20 entry point is).
 - Coordinate administrator passwords/application passwords, salts, DB and
   exposed hosting/API/SSH credentials with their owners. Application-password
   records remain for coordinated review: two on `zibtt3q56f98xpzx5ly0gz16`,
@@ -311,3 +799,14 @@ paths, hashes and token names on the server.
   indicates broader compromise.
 - Recheck after 24 hours and 72 hours. Do not declare the site or fleet clean
   solely from IOC absence or the current matching official core files.
+  The 2026-12-21 rechecks found the waterfall recurrence (above). New
+  checkpoints are +24h on 2026-12-22 ~11:00 UTC and +72h on 2026-12-24
+  ~11:00 UTC.
+- waterfall: rotate the exposed secrets and admin passwords, and decide on WP
+  Rocket lazy background CSS and performance hints (see the waterfall 2026-12-20
+  section).
+- yewe3w: finish or roll back the failed 7.2 auto-update.
+- teach.lgbt: confirm admin 1710 (zero registration date) and identify which
+  plugin registers subscribers.
+- ClamAV missed both 2026-12 families. Keep the Jongo IOC scanner as the
+  primary detector and treat ClamAV as supplementary.

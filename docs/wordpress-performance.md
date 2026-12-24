@@ -88,8 +88,11 @@ cached page for every URL and to logged-in users. Do not add `mod_cache` or a
 shared reverse-proxy cache without a per-URL and logged-in test plan.
 
 Use a maintained page-cache plugin per site instead:
-- **WP Rocket** is licensed and already used on waterfall, teach.lgbt and
-  gimmeepower.
+- **WP Rocket** is already used on waterfall, teach.lgbt and gimmeepower.
+  Neither licence is current (checked 2026-12-21): waterfall's Multi 500
+  expired 2026-11-04 and the agency Infinite licence (teach.lgbt and the sites
+  that copy it) expired 2024-06-06. The page cache and Delay JS still work;
+  Remove Unused CSS, Load CSS asynchronously and plugin updates do not.
 - Settings must include: separate mobile cache, no caching for logged-in users,
   and no caching for cart, checkout or account pages.
 - Turn on Delay JS, Remove Unused CSS and minify only after visual QA on
@@ -101,6 +104,65 @@ To enable a cache plugin on a site:
 3. Confirm each URL returns its own title on the second (cached) request.
 4. Confirm logged-in, cart and 404 responses are not cached.
 5. Re-run Lighthouse.
+
+### WP Rocket as page cache only (scripted)
+
+Sites: waterfall, teach.lgbt, gimmeepower, gardenstateequality.org and
+aptennis.org (plus GSE and aptennis staging). The last three were enabled on
+2026-12-18 with page cache only; results are in
+[performance-benchmarks.md](performance-benchmarks.md).
+
+Scripts, installed in `/usr/local/lib/jongo/` on the client host:
+
+```sh
+# Before and after: per-URL titles, cache hits, logged-in cookie, mobile, 404, search, Woo pages
+python3 /usr/local/lib/jongo/wordpress-cache-test.py <wordpress-container> before
+/usr/local/lib/jongo/wordpress-rocket-page-cache.sh <wordpress-container>
+python3 /usr/local/lib/jongo/wordpress-cache-test.py <wordpress-container> after
+# Undo: restores wp-config.php, .htaccess, the old plugin copy and the options
+/usr/local/lib/jongo/wordpress-rocket-page-cache.sh --rollback /root/wordpress-perf-backups/<container>-rocket-<ts>
+```
+
+What `wordpress-rocket-page-cache.sh` does:
+- Installs WP Rocket 3.24 from the checksum-verified vendor package in
+  `/root/wordpress-incidents/vendor-reinstall-20261216/packages/`.
+- Uses the site's own licence key if it has one. Otherwise it copies the agency
+  **Infinite** licence from teach.lgbt (shared with gimmeepower). The key is
+  passed by file and never printed.
+- Turns off every front-end optimisation: minify, Delay JS, defer, Remove Unused
+  CSS, async CSS, lazy-load, image dimensions, emoji, Google Fonts, link
+  preload, CDN. It keeps the separate mobile cache, no cache for logged-in
+  users, and preload.
+- Installs the must-use plugin `jongo-wp-rocket-page-cache-only.php`. It turns
+  off WP Rocket's beacon-driven features (critical images, automatic lazy
+  rendering, preconnect), which have no setting, and stops the
+  `rocket_beacon_data` script being added to pages. Delete the file to allow
+  them after visual QA.
+- Backs up to `/root/wordpress-perf-backups/<container>-rocket-<ts>/`. The
+  options backup contains the licence key, so the directory is root-only.
+
+Gotchas, if doing this by hand:
+- **WP Rocket 3.24 serves cache hits from `advanced-cache.php`, not
+  `.htaccess` rewrites.** A hit is a 2-10 ms response with the "This website is
+  like a Rocket" comment, not a static-file `ETag`.
+- **From the CLI, `$is_apache` is false.** Set it, plus
+  `$_SERVER['SERVER_SOFTWARE']='Apache'`, before `flush_rocket_htaccess()`, or
+  no rules are written.
+- **WP Rocket caches its options per process.** Changes made in the same
+  process as activation don't show in `rocket_valid_key()` or the generated
+  files. Regenerate in a fresh process (`wordpress-rocket-finalize.php`).
+- **Upgrading an existing install has a race.** Activation queues preload jobs.
+  Their admin-ajax request runs `rocket_upgrader` and saves its own old
+  snapshot of the settings over later changes. This happened on gimmeepower:
+  3.16 → 3.24 brought minify and Delay JS back. So change settings **before**
+  activation (`wordpress-rocket-flags-off.php`). Fresh installs are safe
+  because first install uses `add_option`.
+- WooCommerce: WP Rocket excludes cart, checkout and my-account
+  automatically. Cart cookies don't bypass the cache. That's fine on
+  gimmeepower, whose theme (Astra) shows no cart count on cached pages, but
+  check any shop with a header mini-cart.
+- Run `docker exec` without `-i` unless feeding it a file, or it consumes the
+  rest of a piped script.
 
 ## Recurring WordPress front-end fixes
 
@@ -132,6 +194,39 @@ and never lazy-load the LCP image.
 **Third-party CSS and JS on every page** (for example The Events Calendar's
 DataTables from cdn.datatables.net) is render-blocking. Dequeue it outside the
 pages that use it.
+
+- Use the must-use plugin
+  [`jongo-scope-plugin-assets.php`](../scripts/host/jongo-scope-plugin-assets.php)
+  (copy in `/usr/local/lib/jongo/`). It dequeues `tribe-*`/`tec-*` off event
+  pages, `wpgmza*` off pages without a WP Go Maps map, and `datatables*` unless
+  the page has events, a map or a TablePress table. It only dequeues, so a
+  handle that something else depends on is still printed. Logged-in users and
+  wp-admin are untouched. Install as root:root 644 in `wp-content/mu-plugins/`,
+  then purge the page cache.
+- On waterfall the cdn.datatables.net files are **not** from The Events
+  Calendar. WP Go Maps 10 adds them through its Pro-9 compatibility layer
+  (`includes/compat/class.pro-10-compatibility.php`, priority 999) whenever Pro
+  is below 10, using TEC's `datatables` script handle.
+- TablePress tables pick up the DataTables CSS (cell padding and width change
+  without it), so pages with tables keep it.
+- Check the result with a layout fingerprint (position and size of every
+  section, plugin off vs on), not full-page screenshot diffs. Full-page
+  screenshots of pages with Smart Slider and lazy images vary in height between
+  identical runs.
+
+**WP Rocket Remove Unused CSS and Load CSS asynchronously need a current
+licence.** 15 days after the licence expires, WP Rocket forces both options to
+0 at runtime (`get_rocket_option_*` filter in `Engine/License/Subscriber.php`)
+while the stored setting still says 1. Check the expiry first:
+`get_transient('wp_rocket_customer_data')->licence_expiration`. Delay JS,
+lazy-load and the page cache keep working.
+
+**Staging copies with the live `home` URL** redirect to live. To QA one, add
+`WP_HOME`/`WP_SITEURL` for the staging host in its `wp-config.php` (mark the
+block so it can be removed), set `blog_public` to 0, and remove the block
+afterwards: forms on a served staging copy can send real email. Do not copy
+live plugins to staging wholesale; install from the vendor inventory instead
+(the waterfall live plugin folder held a backdoor on 2026-12-21).
 
 Back up theme files before editing (`/root/wordpress-perf-backups/<container>-<file>-<ts>`).
 Theme edits live in the container volume, so note them in this document or the

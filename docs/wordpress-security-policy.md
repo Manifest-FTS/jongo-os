@@ -390,6 +390,11 @@ container (`docker stats --no-stream`); that is how this incident was found.
   Preserve existing upload limits and modify the host file in place so existing
   bind-mounted inodes remain valid; validate Apache configuration before reload.
   A writable upload `.htaccess` alone is insufficient.
+  The same applies to `wp-content/cache/`: the
+  [cache execution deny](../scripts/host/jongo-wordpress-cache-security.conf)
+  is appended to the shared configuration (2026-12-21, after WP Rocket's
+  lazy-background-CSS saved attacker PHP there on waterfallkeepersofnc.org).
+  Probe a PHP file under the cache (expect 403, no execution) after any change.
   For this open incident, the
   [fleet XML-RPC deny rule](../scripts/host/jongo-wordpress-xmlrpc-block.conf)
   is appended to that read-only shared configuration (it superseded the initial
