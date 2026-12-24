@@ -28,6 +28,45 @@ Remaining mobile cost is render-blocking CSS and JS (about 1 s), notably The
 Events Calendar's DataTables from cdn.datatables.net on every page, plus unused
 CSS and JS.
 
+### Render-blocking CSS/JS work (2026-12-21)
+
+Lighthouse 12 mobile, local headless Chrome, median of n runs. Staging
+(`txgklff56ctvw936jrrnpbdf`) was first brought to prod's core (7.1.5), plugin
+versions and active-plugin list.
+
+| Timestamp (UTC) | Site | Page | n | Score | FCP | LCP | TBT | Notes |
+|---|---|---|---|---|---|---|---|---|
+| 2026-12-21 09:45 | live | / | 5 | 0.59 | 7.0 s | 7.9 s | 17 ms | Before; 37 render-blocking files. Mobile score has drifted down from 0.71 on 12-13 |
+| 2026-12-21 10:15 | staging | / | 3 | 0.59 | 7.4 s | 7.4 s | 15 ms | Before (asset scoping on, no measurable change on its own) |
+| 2026-12-21 10:15 | staging | /events/ | 3 | 0.56 | 11.0 s | 14.9 s | 20 ms | Before |
+| 2026-12-21 10:15 | staging | /waterfall/jagged-rock-falls/ | 3 | 0.53 | 6.9 s | 14.5 s | 208 ms | Before; LCP was the Toolset static map image |
+| 2026-12-21 11:50 | staging | / | 3 | 0.61 | 6.7 s | 6.7 s | 0 ms | After: asset scoping + Delay JS |
+| 2026-12-21 11:50 | staging | /events/ | 3 | 0.58 | 7.0 s | 9.5 s | 0 ms | After: asset scoping + Delay JS |
+| 2026-12-21 11:50 | staging | /waterfall/jagged-rock-falls/ | 3 | 0.66 | 5.5 s | 5.5 s | 0 ms | After: asset scoping + Delay JS; map now loads on first interaction |
+
+- **Asset scoping** (mu-plugin `jongo-scope-plugin-assets.php`, staging only):
+  TEC CSS/JS now load only on `/events/` and single events, WP Go Maps only on
+  `accessible-waterfalls-2`, DataTables only on those plus TablePress pages.
+  Layout fingerprint off vs on was identical on all 9 test pages.
+- **Delay JS** (staging only): layout identical on all 9 test pages; mobile
+  menu, Smart Slider, Forminator, TablePress, events, Toolset maps and the
+  Instagram feed all work after first interaction; no new JS errors.
+- **Remove Unused CSS could not be tested.** Waterfall's WP Rocket licence
+  (Multi 500) expired on 2026-11-04. 15 days after expiry WP Rocket forces
+  `remove_unused_css` and `async_css` to 0 at runtime
+  (`Engine/License/Renewal::maybe_disable_option`), whatever the stored
+  setting says, so no used-CSS jobs are created. About 33 render-blocking
+  stylesheets remain; that is the main cost and needs the licence renewed.
+- **Live is unchanged.** Rollout is on hold until the licence is renewed (Arun,
+  2026-12-24), then all three changes go live together.
+- **Security constraint (from 2026-12-24).** WP Rocket's lazy background CSS
+  (`lazyload_css_bg_img`) and performance hints (above-the-fold, lazy render,
+  preconnect, via `jongo-wp-rocket-page-cache-only.php`) are **off** on waterfall
+  prod and staging. They were the entry point of the 2026-12-20 and 12-23
+  compromises (see the incident record). Keep them off in all performance
+  work. The staging rows above were measured with lazy background CSS still on
+  and hints on, so re-baseline before comparing new runs.
+
 ## millenionfitness.com (Next.js)
 
 | Timestamp (UTC) | Public TTFB | Notes |
@@ -141,8 +180,40 @@ or the app is stopped).
 | teach.lgbt | wordpress | https://teach.lgbt/ | 200 | 47 |
 | waterfall-keepers (Next rebuild) | railpack | https://wfknc.mfts.link/ | 200 | 25 |
 
-**Slowest live sites to address next:**
+**Slowest live sites to address next** (as of 2026-12-13; done 2026-12-18, see below):
 - gardenstateequality.org (479 ms public): no page cache.
 - aptennis.org (260 ms): no page cache.
 - gimmeepower.com (210 ms): WP Rocket is installed but the homepage is not
-  served from cache. Check its cache exclusions.
+  served from cache. Cause: the plugin was deactivated and `WP_CACHE` was off.
+
+## Page cache: gardenstateequality.org, aptennis.org, gimmeepower.com (2026-12-18)
+
+WP Rocket 3.24, page cache only (all CSS/JS/image optimisation off), enabled with
+`scripts/host/wordpress-rocket-page-cache.sh`. Public TTFB is the median of 5
+runs from the Coolify host (`benchmark-public-ttfb.py`); origin is the second
+anonymous request through the container's Apache (`wordpress-cache-test.py`).
+
+| Site | Public before | Public after | Origin before | Origin after (cached) |
+|---|---|---|---|---|
+| https://www.gardenstateequality.org/ | 458 ms | 68 ms | 150-210 ms | 2-11 ms |
+| https://aptennis.org/ | 259 ms | 44 ms | 195-230 ms | 2-8 ms |
+| https://gimmeepower.com/ | 202 ms | 56 ms | 130-240 ms | 2-4 ms |
+| https://gardenstateequality.staging.mfts.link/ | 429 ms | 34 ms | 135-180 ms | 2-6 ms |
+| staging.aptennis.org | 100 ms | 56 ms | 80-125 ms | 2-10 ms |
+
+Behaviour checks, before and after, per URL (home, 3 pages, 2 posts, 404,
+search; on gimmeepower also shop, cart, checkout, my-account and a product).
+Results are in `/root/wordpress-perf-backups/cache-tests/` on the client host.
+
+| Check | Result after |
+|---|---|
+| Each URL serves its own title on the second (cached) request | Same titles as before on every URL |
+| Request with a `wordpress_logged_in_*` cookie | Never cached (full render, 100-300 ms) |
+| Mobile user agent | Separate mobile cache, same titles |
+| 404 and search results | Never cached |
+| WooCommerce cart, checkout, my-account | Never cached |
+| Admin bar in any cached page | None |
+| Cached HTML vs fresh render | Identical apart from nonces and the WP Rocket comment and generator tag |
+
+Not yet measured: Lighthouse. Run it after deciding on any front-end
+optimisation (see wordpress-performance.md).
