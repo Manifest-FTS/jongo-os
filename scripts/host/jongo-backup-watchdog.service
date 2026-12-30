@@ -5,7 +5,14 @@ After=docker.service
 [Service]
 Type=oneshot
 EnvironmentFile=/etc/jongo-wordpress-security.env
+# Dead-man heartbeat to the external monitor on the control-plane host.
+# Holds JONGO_BACKUP_KUMA_PUSH_URL (secret); optional so a missing file only
+# stops pushes, which the external monitor then reports as missed.
+EnvironmentFile=-/etc/jongo-backup-heartbeat.env
 StateDirectory=jongo-backup-watchdog
 StateDirectoryMode=0700
 TimeoutStartSec=4min
 ExecStart=/usr/bin/python3 /usr/local/lib/jongo/jongo-backup-watchdog.py
+# Runs after every attempt (success, failure or timeout): up on success,
+# down otherwise. "-" so the push can never change the watchdog's result.
+ExecStopPost=-/usr/bin/python3 /usr/local/lib/jongo/jongo-backup-heartbeat.py
